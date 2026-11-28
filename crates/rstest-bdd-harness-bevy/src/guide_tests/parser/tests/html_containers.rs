@@ -102,3 +102,43 @@ fn a_line_that_abandons_a_block_may_open_another() {
         "the marker on line 3 must be rejected as HTML content, got {error:?}"
     );
 }
+
+#[test]
+fn an_unquoted_marker_after_a_quoted_block_is_recognised() {
+    let text = concat!(
+        "> <details>\n",
+        "<!-- tested-example: outside -->\n",
+        "```rust\n",
+        "let value = 1;\n",
+        "```\n",
+    );
+    let fences = parse_fences(text).expect("the quote ends and HTML with it");
+    assert_eq!(
+        fences.len(),
+        1,
+        "the top-level fence must be recorded, got {fences:?}"
+    );
+    assert_eq!(
+        fences.first().and_then(|fence| fence.marker),
+        Some("outside"),
+        "the unquoted marker must label the fence, got {fences:?}"
+    );
+}
+
+#[test]
+fn a_quoted_blank_line_ends_a_blank_terminated_block() {
+    let text = concat!(
+        "> <details>\n",
+        ">\n",
+        "> <!-- tested-example: inside -->\n",
+        "> ```rust\n",
+        "> let value = 1;\n",
+        "> ```\n",
+    );
+    let fences = parse_fences(text).expect("the quoted blank line ends the block");
+    assert_eq!(
+        fences.len(),
+        1,
+        "the quoted fence must be recorded, got {fences:?}"
+    );
+}
