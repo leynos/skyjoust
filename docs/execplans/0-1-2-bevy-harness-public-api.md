@@ -191,8 +191,8 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   size constraint or tolerance in this plan: only non-ExecPlan files count
   towards the path and net-line limits, including when an ExecPlan is added or
   updated in the same change. The maintainer raised the limits from 32 paths
-  and 2,000 net added lines on 2026-11-22; the Revision 52 tree at 53 paths and
-  8,115 net added lines is within them, so the scope tolerance is not exceeded
+  and 2,000 net added lines on 2026-11-22; the Revision 53 tree at 52 paths and
+  8,051 net added lines is within them, so the scope tolerance is not exceeded
   (see the next bullet for the earlier measurements and the escalation it
   closes).
 - Scope evidence (2026-11-20, Revision 12; limits raised 2026-11-22): the
@@ -1140,6 +1140,25 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   - Scope: 42 non-ExecPlan paths and 5,981 net added lines (32 paths and 5,097
     counting only code and tests), unchanged under the new base; no
     requirement, signature, or milestone changed.
+- [x] (2026-11-29) Revision 53: the Revision 52 assessment found four further
+  locator defects. Rather than patch the duplicate, the scanner now records
+  each fence's body and the binding reads that record, so container
+  measurement, HTML blocks, and marker association all come from one authority.
+  - `Fence` gains a `body` slice running from just past the opener to the
+    closer; `FenceParser::parse` tracks each line's byte offset and length to
+    slice it.
+  - `guide_tests::binding::Fence::in_guide` now calls `parse_fences` and selects
+    the fence whose marker is `bevy-harness-scenario`. The duplicated locator
+    and its helper module are deleted.
+  - Published patterns strip block-quote prefixes, so `> #[given(...)]` in a
+    quoted body is recognized.
+  - Regressions cover a quoted opener with three spaces, a list-contained
+    opener at its content column, a quoted published pattern, a literal
+    `> ```` line inside a top-level fence, and a marker-shaped line inside an
+    earlier fence.
+  - Scope: 52 non-ExecPlan paths and 8,051 net added lines (42 paths and 7,194
+    counting only code and tests). `cs delta refs/tmp/main` reports no issue.
+
 - [x] (2026-11-28) Revision 52: the Revision 51 assessment found two further
   defects in the guide fence locator, both valid, and each is repaired with a
   regression proven red against `9d56a8c` and green afterwards.
@@ -1249,7 +1268,7 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
     marker below it was rejected. While a block is open, the stripped content
     is passed through whatever its indentation, because `CommonMark` starts no
     code block inside an HTML block.
-  - An indented list interrupter is now recognised. `starts_block` passed the
+  - An indented list interrupter is now recognized. `starts_block` passed the
     untrimmed line to the list check, and `list_marker` requires the marker at
     the start of its input, so `1. one` was rejected as a lazy continuation.
     The permitted leading spaces are removed before the container check.
@@ -1265,7 +1284,7 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   scanner defect, and the same audit closed the remaining paragraph-interrupt
   gaps in one pass.
   - `CommonMark` HTML form 5 opens at `<![CDATA[` and ends at `]]>`; the
-    classifier now recognises it, so a marker and fence between those lines are
+    classifier now recognizes it, so a marker and fence between those lines are
     rejected as HTML rather than counted as an example. The regression uses the
     assessment's example.
   - Block-start recognition now applies the two list rules `CommonMark` states
@@ -1318,7 +1337,7 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   `43100c6` and green afterwards.
   - An inline tag no longer counts as an interrupting HTML block. A complete
     tag alone on a line such as `<em>` is paragraph text under `CommonMark`, so
-    a list item continues across it; the scanner now recognises that lazy
+    a list item continues across it; the scanner now recognizes that lazy
     continuation and rejects it with the item and line named, rather than
     silently dropping the item and any fence it contains.
   - A standalone closing tag such as `</script>` opens a blank-terminated HTML
@@ -3753,6 +3772,17 @@ Downstream consumers need direct development dependencies on `rstest`,
   the maintainer decision the reviewer offers. The tree measures 42
   non-ExecPlan paths and 5,861 net added lines (32 paths and 5,038 counting
   only code and tests). No requirement, signature, or milestone changed.
+- Revision 53, 2026-11-29: the Revision 52 assessment returned four locator
+  findings, all upheld, and they showed the duplication itself was the defect:
+  the binding re-implemented container, fence, and marker recognition. The
+  scanner now records a `body` slice for each fence, and the binding selects
+  the fence carrying the guide's marker. That removes the duplicate locator,
+  its helper module, and the whole class of disagreement; published patterns
+  gain block-quote stripping so a quoted attribute is recognized. Regressions
+  cover measured indentation, quoted patterns, a literal quote-prefixed closer
+  inside a fence, and a decoy marker inside an earlier fence. The tree measures
+  52 non-ExecPlan paths and 8,051 net added lines (42 paths and 7,194 counting
+  only code and tests).
 - Revision 52, 2026-11-28: the Revision 51 assessment returned two findings in
   the guide fence locator, both upheld. The body slice began at the marker and
   so included the opener's info string, which `path` and `index` then read in
@@ -3779,7 +3809,7 @@ Downstream consumers need direct development dependencies on `rstest`,
   thematic break rejected tabs; a heading left a paragraph open for a lazy
   continuation; an ordered sibling item was rejected; a spaces-only marker
   padded wrongly; type 7 blocks accepted content after the tag; raw-text blocks
-  recognised only their own closing tag; and a marker ignored its first `-->`.
+  recognized only their own closing tag; and a marker ignored its first `-->`.
   Each is repaired with a regression. Six `proptest` properties now cover the
   closing rule, containment, and marker attachment. The compile-time pre-merge
   check is answered by ADR 010's recorded non-goal: `0.1.2` ships no `trybuild`
@@ -3822,7 +3852,7 @@ Downstream consumers need direct development dependencies on `rstest`,
   measures 47 non-ExecPlan paths and 7,297 net added lines (37 paths and 6,445
   counting only code and tests).
 - Revision 46, 2026-11-28: the Revision 45 assessment returned one finding,
-  upheld: `CommonMark` HTML form 5, `<![CDATA[` … `]]>`, was not recognised, so
+  upheld: `CommonMark` HTML form 5, `<![CDATA[` … `]]>`, was not recognized, so
   a marker and fence inside it were counted. The one `marker_form` classifier
   now handles all five marker forms. The same review of the interrupt rules
   found two further gaps of the same kind that the assessment had not yet
@@ -3902,10 +3932,10 @@ Downstream consumers need direct development dependencies on `rstest`,
   block was only caught through its marker; a thematic break was read as three
   list items; blank-line tests accepted Unicode spaces; an `ATX` heading
   followed by a tab was rejected; an unquoted paragraph continuation under a
-  block quote was dropped with the quote; a tab after a list marker
-  mis-measured the content column; an HTML block outlived its container; an
-  autolink was read as a block opener; and a mixed backtick/tilde run counted
-  as a delimiter. Each is repaired in `src/guide_tests/parser.rs`,
+  block quote was dropped with the quote; a tab after a list marker measured
+  wrongly the content column; an HTML block outlived its container; an autolink
+  was read as a block opener; and a mixed backtick/tilde run counted as a
+  delimiter. Each is repaired in `src/guide_tests/parser.rs`,
   `parser/containers.rs`, `parser/blocks.rs`, or `parser/html.rs`, with a
   regression that failed before its fix; a fence-only HTML fixture proves fence
   rejection independently of marker rejection. Fence and marker lexing moved

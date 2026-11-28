@@ -38,10 +38,17 @@ use scan::{ContainerScan, Prefix, indented_content, is_blank_line};
 pub(super) struct Fence<'a> {
     pub(super) language: &'a str,
     pub(super) marker: Option<&'a str>,
+    /// The lines between the opener and the closer, as written.
+    ///
+    /// The body keeps its container prefixes and excludes the opener's info
+    /// string, so a reader cannot mistake info-string text for an attribute.
+    pub(super) body: &'a str,
 }
 
 /// An open fence awaiting its closing delimiter.
 struct OpenFence<'a> {
+    /// Byte offset just past the opener's line, where the body begins.
+    body_start: usize,
     /// Identity of the innermost container holding the opener.
     ///
     /// Only a delimiter in that same container closes the block; a quoted line
@@ -90,12 +97,24 @@ struct FenceParser<'a> {
     open: Option<OpenFence<'a>>,
     containers: Containers,
     html: HtmlBlocks,
+    /// The whole guide, for slicing a fence's body.
+    text: &'a str,
+    /// Byte offset of the current line within `text`.
+    line_start: usize,
+    /// Byte length of the current line, including its newline.
+    line_len: usize,
 }
 
 impl<'a> FenceParser<'a> {
     fn parse(mut self, text: &'a str) -> Result<Vec<Fence<'a>>, String> {
-        for (index, line) in text.lines().enumerate() {
+        self.text = text;
+        let mut offset = 0;
+        for (index, raw) in text.split_inclusive('\n').enumerate() {
+            let line = raw.strip_suffix('\n').unwrap_or(raw);
+            self.line_start = offset;
+            self.line_len = raw.len();
             self.visit(line, index + 1)?;
+            offset += raw.len();
         }
         self.finish()
     }
@@ -201,15 +220,21 @@ impl<'a> FenceParser<'a> {
         };
         match self.open.take() {
             Some(open) if closes_open(scan, &open, delimiter, trailing) => {
+                let body = self
+                    .text
+                    .get(open.body_start..self.line_start)
+                    .unwrap_or_default();
                 self.fences.push(Fence {
                     language: open.language,
                     marker: open.marker,
+                    body,
                 });
             }
             Some(open) => self.open = Some(open),
             None => {
                 let marker = self.take_marker(line_number)?;
                 self.open = Some(OpenFence {
+                    body_start: self.line_start + self.line_len,
                     container: scan.container,
                     quote_depth: scan.quote_depth,
                     list_depth: scan.list_depth,

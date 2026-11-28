@@ -12,10 +12,7 @@
 
 use rstest::rstest;
 
-#[path = "binding/fence.rs"]
-mod fence;
-
-use fence::Fence;
+use super::parser::parse_fences;
 /// Feature text the guide's scenario example binds.
 const FEATURE: &str = include_str!("../../tests/features/bevy_scenario.feature");
 
@@ -100,6 +97,71 @@ impl Pattern<'_> {
     }
 }
 
+/// Marker identifying the guide's scenario fence.
+const MARKER_LINE: &str = "<!-- tested-example: bevy-harness-scenario -->";
+
+/// The attribute prefix naming the feature a fence binds.
+const PATH_PREFIX: &str = "path = \"";
+
+/// The attribute prefix selecting one scenario of that feature.
+const INDEX_PREFIX: &str = "index = ";
+
+/// The guide's scenario fence, located by the scanner itself.
+struct Fence<'a> {
+    body: &'a str,
+}
+
+impl<'a> Fence<'a> {
+    /// Returns the fence body that `MARKER_LINE` introduces in `guide`.
+    ///
+    /// The scanner owns container and HTML recognition, so a marker-shaped
+    /// line inside an earlier example stays literal and an info string never
+    /// reaches the body. The body keeps its container prefixes as written.
+    fn in_guide(guide: &'a str) -> Option<Self> {
+        let marker = MARKER_LINE
+            .strip_prefix("<!-- tested-example: ")?
+            .strip_suffix(" -->")?;
+        parse_fences(guide)
+            .ok()?
+            .into_iter()
+            .find(|fence| fence.marker == Some(marker))
+            .map(|fence| Self { body: fence.body })
+    }
+
+    /// Returns the feature path the fence binds.
+    fn path(&self) -> Option<&'a str> { quoted_after(self.body, PATH_PREFIX) }
+
+    /// Returns the zero-based scenario index the fence selects.
+    fn index(&self) -> Option<usize> {
+        let start = self.body.find(INDEX_PREFIX)? + INDEX_PREFIX.len();
+        let digits: String = self
+            .body
+            .get(start..)?
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        digits.parse().ok()
+    }
+}
+
+/// Strips the block-quote prefixes a quoted body line carries.
+fn strip_quote_prefixes(line: &str) -> &str {
+    let mut rest = line;
+    loop {
+        let trimmed = rest.trim_start_matches(' ');
+        let Some(after) = trimmed.strip_prefix('>') else {
+            return trimmed;
+        };
+        rest = after.strip_prefix([' ', '\t']).unwrap_or(after);
+    }
+}
+
+/// Returns the quoted text following `prefix` in `text`.
+fn quoted_after<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+    let rest = text.get(text.find(prefix)? + prefix.len()..)?;
+    rest.get(..rest.find('"')?)
+}
+
 /// Returns the step patterns `fence` publishes, in body order.
 fn published_patterns<'a>(fence: &Fence<'a>) -> Vec<Pattern<'a>> {
     fence.body.lines().filter_map(published).collect()
@@ -107,7 +169,7 @@ fn published_patterns<'a>(fence: &Fence<'a>) -> Vec<Pattern<'a>> {
 
 /// Returns the step attribute `line` declares, if it declares one.
 fn published(line: &str) -> Option<Pattern<'_>> {
-    let trimmed = line.trim_start();
+    let trimmed = strip_quote_prefixes(line);
     ATTRIBUTES.iter().find_map(|(prefix, keyword)| {
         trimmed
             .strip_prefix(prefix)?
@@ -234,4 +296,79 @@ fn placeholder_matching_is_decided_by_the_pattern(#[case] case: (&str, &str, boo
         expected,
         "pattern {pattern:?} against {text:?}"
     );
+}
+
+#[rstest]
+#[case(">   ```rust\n>   path = \"a.feature\"\n>   index = 3\n>   ```\n")]
+#[case("-    ```rust\n     path = \"a.feature\"\n     index = 3\n     ```\n")]
+fn a_contained_fence_measures_from_its_container(#[case] block: &str) {
+    // Three spaces after a quote marker, and a list item's own content column,
+    // are both inside the indentation the scanner accepts.
+    let guide = format!("{MARKER_LINE}\n{block}");
+    let fence = Fence::in_guide(&guide).unwrap_or_else(|| panic!("{block:?} must be located"));
+
+    assert_eq!(
+        fence.path(),
+        Some("a.feature"),
+        "the path must be read from {block:?}"
+    );
+    assert_eq!(
+        fence.index(),
+        Some(3),
+        "the index must be read from {block:?}"
+    );
+}
+
+#[test]
+fn a_quoted_fence_publishes_its_patterns() {
+    let guide = format!("{MARKER_LINE}\n> ```rust\n> #[given(\"a step\")]\n> ```\n");
+    let fence = Fence::in_guide(&guide).expect("the quoted fence is located");
+    let patterns = published_patterns(&fence);
+
+    assert_eq!(
+        patterns.len(),
+        1,
+        "the quoted attribute must be published, got {patterns:?}"
+    );
+}
+
+#[test]
+fn a_quote_prefix_inside_a_fence_is_literal() {
+    // The `> ```` line is content of the top-level fence, not its closer, so
+    // the whole body must be returned.
+    let guide =
+        format!("{MARKER_LINE}\n```markdown\n> ```\npath = \"a.feature\"\nindex = 4\n```\n");
+    let fence = Fence::in_guide(&guide).expect("the fence is located");
+
+    assert!(
+        fence.body.contains("> ```"),
+        "the quoted line must remain in the body, got {:?}",
+        fence.body
+    );
+    assert_eq!(fence.index(), Some(4), "the body must reach the index");
+}
+
+#[test]
+fn a_marker_shaped_line_inside_a_fence_is_literal() {
+    // The decoy marker is fence content; the real marker follows the fence.
+    let guide = concat!(
+        "<!-- tested-example: decoy -->\n",
+        "```markdown\n",
+        "<!-- tested-example: bevy-harness-scenario -->\n",
+        "path = \"wrong.feature\"\n",
+        "```\n",
+        "<!-- tested-example: bevy-harness-scenario -->\n",
+        "```rust\n",
+        "path = \"right.feature\"\n",
+        "index = 2\n",
+        "```\n",
+    );
+    let fence = Fence::in_guide(guide).expect("the real fence is located");
+
+    assert_eq!(
+        fence.path(),
+        Some("right.feature"),
+        "the literal marker must not be selected"
+    );
+    assert_eq!(fence.index(), Some(2), "the real fence supplies the index");
 }
