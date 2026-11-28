@@ -318,3 +318,41 @@ fn an_indented_html_terminator_still_ends_the_block() {
         "the marked fence after the terminator must be recorded, got {fences:?}"
     );
 }
+
+#[test]
+fn consecutive_details_lines_hide_the_marker_and_fence() {
+    let text = concat!(
+        "<details>\n",
+        "<summary>Example</summary>\n",
+        "<!-- tested-example: hidden -->\n",
+        "```rust\n",
+        "let value = 1;\n",
+        "```\n",
+        "</details>\n",
+    );
+    let error = parse_fences(text).expect_err("a marker inside details is rejected");
+    assert!(
+        error.contains("line 3") && error.contains("HTML block"),
+        "the marker on line 3 must be rejected as HTML content, got {error:?}"
+    );
+}
+
+#[test]
+fn a_blank_line_after_details_resumes_fence_recognition() {
+    let text = concat!(
+        "<details>\n",
+        "<summary>Example</summary>\n",
+        "\n",
+        "<!-- tested-example: after -->\n",
+        "```rust\n",
+        "let value = 1;\n",
+        "```\n",
+        "</details>\n",
+    );
+    let fences = parse_fences(text).expect("the blank line ends the HTML block");
+    assert_eq!(
+        fences.len(),
+        1,
+        "the marked fence must be recorded, got {fences:?}"
+    );
+}
