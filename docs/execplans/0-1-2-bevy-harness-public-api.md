@@ -191,8 +191,8 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   size constraint or tolerance in this plan: only non-ExecPlan files count
   towards the path and net-line limits, including when an ExecPlan is added or
   updated in the same change. The maintainer raised the limits from 32 paths
-  and 2,000 net added lines on 2026-11-22; the Revision 49 tree at 48 paths and
-  7,368 net added lines is within them, so the scope tolerance is not exceeded
+  and 2,000 net added lines on 2026-11-22; the Revision 50 tree at 52 paths and
+  7,817 net added lines is within them, so the scope tolerance is not exceeded
   (see the next bullet for the earlier measurements and the escalation it
   closes).
 - Scope evidence (2026-11-20, Revision 12; limits raised 2026-11-22): the
@@ -1140,6 +1140,32 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   - Scope: 42 non-ExecPlan paths and 5,981 net added lines (32 paths and 5,097
     counting only code and tests), unchanged under the new base; no
     requirement, signature, or milestone changed.
+- [x] (2026-11-28) Revision 50: the first formal review returned eleven inline
+  findings and two failed pre-merge checks; the scanner findings are repaired
+  and the pre-merge items are answered.
+  - Scanner: the guide fence locator now matches the closing rule; thematic
+    breaks accept tabs between their marks; a heading no longer leaves a
+    paragraph open for a lazy continuation; an ordered marker repeating the
+    list's delimiter is a sibling item; a spaces-only marker pads like an empty
+    item; type 7 blocks require one complete tag alone on the line; every
+    raw-text opener ends at any of the four closing tags; and a marker ends at
+    its first `-->` with only whitespace after it.
+  - The verification plan gains six `proptest` properties covering the closing
+    rule, containment in HTML and containers, and marker attachment across
+    blank lines and intervening prose.
+  - Compile-time contract: per ADR 010's recorded non-goal, `0.1.2` ships no
+    `trybuild` contract for the harness alias or attribute policy; the design
+    and README now say so and assign the fixtures to roadmap `0.1.3`.
+  - Documentation: the audit recipe requires a clean worktree and saved copies,
+    the plan's context section is labelled as the pre-implementation baseline,
+    and the acceptance count reads six scenario tests including the
+    `should_panic` diagnostic.
+  - Scope: 52 non-ExecPlan paths and 7,817 net added lines (42 paths and 6,960
+    counting only code and tests). `cs delta refs/tmp/main` reports no issue.
+  - Whitaker's 400-line limit moved the `Line` fragment into `parser/line.rs`,
+    the scan result types into `parser/scan.rs`, and the HTML form classifiers
+    into `parser/html_forms.rs`.
+
 - [x] (2026-11-28) Revision 49: the Revision 48 assessment found one scanner
   defect, and it is repaired with a regression proven red against `125ad3c` and
   green afterwards.
@@ -2280,7 +2306,9 @@ per update, wrapping `u32`), `TimePlugin` (wall-clock by default), and
 `ScheduleRunnerPlugin` (whose `run` loops forever, so tests never call
 `App::run`). `App` is neither `Send` nor `Sync`.
 
-The harness crate today (`crates/rstest-bdd-harness-bevy`):
+The harness crate at the pre-implementation baseline
+(`crates/rstest-bdd-harness-bevy`, revision `e727a3c`, 2026-11-19) — every
+statement below describes the starting point, not the delivered crate:
 
 - `src/lib.rs` declares `mod profile;` and re-exports `bevy`, `tracing`,
   `add_minimal_plugins`, `minimal_app`, and ten `rstest_bdd_harness` items.
@@ -2295,9 +2323,10 @@ The harness crate today (`crates/rstest-bdd-harness-bevy`):
   with `tests/ui/` holds `trybuild` fixtures (the `_ui` suffix places it in
   Nextest's serial `compile-ui` group).
 
-Nothing in the repository yet defines any of the six API types (verified by a
-repository-wide search; the only mentions are documentation and one comment in
-`src/profile.rs`).
+At that baseline nothing in the repository defined any of the six API types
+(verified by a repository-wide search; the only mentions were documentation and
+one comment in `src/profile.rs`). The delivered crate defines all six; see
+`Progress` for the milestone records.
 
 ## Conformance basis
 
@@ -2944,8 +2973,8 @@ with no Bevy or profile dependency. If `harness.rs` approaches 400 lines, move
   nothing else uses them.
 - Requirements: EP-REQ-4, L3, EP-INV-6, EP-INV-8 (through the macro),
   EP-INV-14.
-- Acceptance: `make test` shows the five harness-backed scenario tests plus
-  the `should_panic` scenario passing; gates pass.
+- Acceptance: `make test` shows six passing scenario tests, one of them the
+  single `should_panic` diagnostic scenario; gates pass.
 - Conformance check: the bare name and the alias both compile (RM-3);
   `headless_scenario.feature` is byte-for-byte unchanged (design §9).
 - Recovery: revert milestone commits; the EP-M3 plateau remains valid.

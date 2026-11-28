@@ -11,7 +11,20 @@
 //! A comment or declaration that closes on its own line—including the guide's
 //! `tested-example` markers—does not open a block, and neither does an autolink.
 
-use super::{ContainerScan, blocks::is_ascii_blank, containers::Line};
+use super::{
+    blocks::is_ascii_blank,
+    containers::Line,
+    html_forms::{
+        End,
+        MarkerForm,
+        complete_tag_only,
+        is_block_tag,
+        marker_form,
+        raw_text_terminator,
+        tag_name,
+    },
+    scan::ContainerScan,
+};
 
 /// The scanner's action for one line while HTML blocks are tracked.
 enum Verdict {
@@ -21,14 +34,6 @@ enum Verdict {
     Fence,
     /// The line is not inside an HTML block; scan it as Markdown.
     Markdown,
-}
-
-/// How an HTML block ends.
-enum End {
-    /// A blank line, as for a block-level tag or a complete tag on its line.
-    Blank,
-    /// A literal terminator, as for a comment, a declaration, or raw text.
-    Marker(&'static str),
 }
 
 /// An open HTML block: its container and how it ends.
@@ -97,7 +102,7 @@ impl HtmlBlocks {
             // there is literal text rather than a marker or fence.
             return match block.end {
                 End::Blank => Verdict::Markdown,
-                End::Marker(_) => Verdict::Content,
+                End::Terminators(_) => Verdict::Content,
             };
         }
         self.open = Some(block);
@@ -143,9 +148,11 @@ fn is_blank_content(content: Option<&str>) -> bool { content.is_some_and(is_asci
 fn ends_here(block: &OpenBlock, content: Option<&str>) -> bool {
     match block.end {
         End::Blank => is_blank_content(content),
-        End::Marker(terminator) => {
-            content.is_some_and(|text| contains_ignore_ascii_case(text, terminator))
-        }
+        End::Terminators(terminators) => content.is_some_and(|text| {
+            terminators
+                .iter()
+                .any(|terminator| contains_ignore_ascii_case(text, terminator))
+        }),
     }
 }
 
@@ -156,139 +163,6 @@ fn ends_here(block: &OpenBlock, content: Option<&str>) -> bool {
 fn contains_ignore_ascii_case(text: &str, needle: &str) -> bool {
     text.to_ascii_lowercase()
         .contains(&needle.to_ascii_lowercase())
-}
-
-/// Whether `content` opens an HTML block that may interrupt a paragraph.
-///
-/// `CommonMark` lets the block-level forms interrupt a paragraph, but a
-/// complete tag alone on its line does not: `<em>` there is paragraph text, so
-/// a list item continues across it rather than ending.
-pub(super) fn interrupts_paragraph(line: Line<'_>) -> bool {
-    let Some(rest) = line.as_str().trim_start_matches(' ').strip_prefix('<') else {
-        return false;
-    };
-    if marker_form(rest).is_some() {
-        return true;
-    }
-    let Some(tag) = tag_name(rest.strip_prefix('/').unwrap_or(rest)) else {
-        return false;
-    };
-    INTERRUPTING_TAGS
-        .iter()
-        .any(|name| name.eq_ignore_ascii_case(tag))
-}
-
-/// The tag names whose HTML blocks may interrupt a paragraph.
-///
-/// The list combines `CommonMark`'s block tag names with its raw-text elements;
-/// any other tag is inline and may not interrupt a paragraph.
-const INTERRUPTING_TAGS: &[&str] = &[
-    "address",
-    "article",
-    "aside",
-    "base",
-    "basefont",
-    "blockquote",
-    "body",
-    "caption",
-    "center",
-    "col",
-    "colgroup",
-    "dd",
-    "details",
-    "dialog",
-    "dir",
-    "div",
-    "dl",
-    "dt",
-    "fieldset",
-    "figcaption",
-    "figure",
-    "footer",
-    "form",
-    "frame",
-    "frameset",
-    "h1",
-    "h2",
-    "h3",
-    "h4",
-    "h5",
-    "h6",
-    "head",
-    "header",
-    "hr",
-    "html",
-    "iframe",
-    "legend",
-    "li",
-    "link",
-    "main",
-    "menu",
-    "menuitem",
-    "nav",
-    "noframes",
-    "ol",
-    "optgroup",
-    "option",
-    "p",
-    "param",
-    "pre",
-    "script",
-    "search",
-    "section",
-    "style",
-    "summary",
-    "table",
-    "tbody",
-    "td",
-    "textarea",
-    "tfoot",
-    "th",
-    "thead",
-    "title",
-    "tr",
-    "track",
-    "ul",
-];
-
-/// What a comment, declaration, or instruction opener does to a block.
-enum MarkerForm {
-    /// The form opens a block that ends at the given condition.
-    Opens(End),
-    /// The form is complete on its own line and opens nothing.
-    ClosesOnLine,
-}
-
-/// Classifies the text after `<` as a comment, declaration, or instruction.
-///
-/// `CommonMark` form 2 is `<!--`, form 3 is `<?`, form 4 is `<!` followed by
-/// an ASCII letter, and form 5 is `<![CDATA[`. Anything else beginning with
-/// `<!`—such as `<!1>`—is paragraph text, so it neither opens a block nor
-/// interrupts a list item.
-fn marker_form(rest: &str) -> Option<MarkerForm> {
-    if let Some(inner) = rest.strip_prefix('?') {
-        return Some(opening(inner, "?>", End::Marker("?>")));
-    }
-    let inner = rest.strip_prefix('!')?;
-    if let Some(after_open) = inner.strip_prefix("[CDATA[") {
-        return Some(opening(after_open, "]]>", End::Marker("]]>")));
-    }
-    if let Some(after_dashes) = inner.strip_prefix("--") {
-        return Some(opening(after_dashes, "-->", End::Marker("-->")));
-    }
-    if !inner.starts_with(|character: char| character.is_ascii_alphabetic()) {
-        return None;
-    }
-    Some(opening(inner, ">", End::Marker(">")))
-}
-
-/// The form for `inner`, which opens a block unless its terminator is present.
-fn opening(inner: &str, terminator: &str, end: End) -> MarkerForm {
-    if inner.contains(terminator) {
-        MarkerForm::ClosesOnLine
-    } else {
-        MarkerForm::Opens(end)
-    }
 }
 
 /// How `content` opens an HTML block, when it opens one that outlives its line.
@@ -305,46 +179,27 @@ fn block_end(line: Line<'_>) -> Option<End> {
         None => {}
     }
     if let Some(closing) = rest.strip_prefix('/') {
-        // A closing tag alone on its line is a block-level HTML form that a
-        // blank line ends; it opens nothing that a later closing tag closes.
-        return tag_name(closing).map(|_| End::Blank);
+        // A closing tag opens a blank-terminated block either because it names
+        // a block-level element (type 6) or because it is a complete tag alone
+        // on its line (type 7); it opens nothing a later tag closes.
+        let tag = tag_name(closing)?;
+        return (is_block_tag(tag) || complete_tag_only(rest)).then_some(End::Blank);
     }
     let tag = tag_name(rest)?;
-    match raw_text_terminator(tag) {
-        Some(End::Marker(terminator)) if contains_ignore_ascii_case(trimmed, terminator) => None,
-        raw => Some(raw.unwrap_or(End::Blank)),
+    if let Some(end) = raw_text_terminator(tag) {
+        let End::Terminators(terminators) = end else {
+            return Some(end);
+        };
+        let closed = terminators
+            .iter()
+            .any(|terminator| contains_ignore_ascii_case(trimmed, terminator));
+        return (!closed).then_some(end);
     }
-}
-
-/// The closing tag of a raw-text element, whose block ignores blank lines.
-fn raw_text_terminator(tag: &str) -> Option<End> {
-    match tag.to_ascii_lowercase().as_str() {
-        "script" => Some(End::Marker("</script>")),
-        "pre" => Some(End::Marker("</pre>")),
-        "style" => Some(End::Marker("</style>")),
-        "textarea" => Some(End::Marker("</textarea>")),
-        _ => None,
+    if is_block_tag(tag) {
+        return Some(End::Blank);
     }
-}
-
-/// The tag name `text` begins, when a tag boundary follows it.
-///
-/// The name must start with an ASCII letter, so `<1>` is paragraph content. The
-/// boundary test separates a tag from an autolink: `<details>` opens a block,
-/// while `<https://example.org>` does not, because a tag name cannot be
-/// followed by `:`.
-fn tag_name(text: &str) -> Option<&str> {
-    let length = text
-        .bytes()
-        .take_while(|byte| byte.is_ascii_alphanumeric() || *byte == b'-')
-        .count();
-    let name = text.get(..length)?;
-    if !name.starts_with(|character: char| character.is_ascii_alphabetic()) {
-        return None;
-    }
-    let rest = text.get(length..).unwrap_or_default();
-    let boundary = rest.is_empty() || rest.starts_with([' ', '\t', '>', '/']);
-    boundary.then_some(name)
+    // `CommonMark` type 7 is one complete tag followed only by spaces or tabs.
+    complete_tag_only(rest).then_some(End::Blank)
 }
 
 /// Whether `content` carries a marker or a fence delimiter.

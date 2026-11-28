@@ -421,7 +421,9 @@ Skyjoust gameplay:
   increments it after `scenario.update()`;
 - macro-shape coverage with `trybuild` proving that a type alias implementing
   `HarnessAdapter + Default` works under
-  `#[scenario(harness = TestBevyHarness)]`;
+  `#[scenario(harness = TestBevyHarness)]` — delivered by roadmap `0.1.3`; the
+  `0.1.2` public API ships no compile-time contract, and the alias is exercised
+  at runtime by `tests/headless_scenario.rs`;
 - compile-pass and compile-fail `trybuild` fixtures for the `rstest-bdd`
   attribute-macro contract exercised by this crate's scenario tests, including
   checked diagnostics for representative invalid declarations;

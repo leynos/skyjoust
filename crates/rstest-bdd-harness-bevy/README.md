@@ -11,7 +11,9 @@ Roadmap task `0.1.2` delivers the public harness API: `BevyScenario`,
 `BevyAttributePolicy`. A generated scenario selects the harness with
 `harness = BevyHarness`, or a type alias when it selects a downstream profile,
 and its steps receive the shared application through the reserved
-`rstest_bdd_harness_context` fixture. See
+`rstest_bdd_harness_context` fixture. The alias is exercised at runtime by the
+in-tree scenario tests; a `trybuild` compile-time contract for it is roadmap
+`0.1.3` work, so `0.1.2` states no compile-time contract. See
 [the harness design](../../docs/rstest-bdd-harness-bevy-design.md), [ADR 009](../../docs/adrs/adr-0009-in-tree-incubation-of-the-bevy-bdd-harness-crate.md)
 for the extraction boundary, and
 [ADR 010](../../docs/adrs/adr-0010-bevy-harness-failure-contract.md) for the

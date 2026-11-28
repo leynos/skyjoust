@@ -52,8 +52,16 @@ pub(super) fn fence_delimiter(content: &str) -> Option<(Delimiter, &str)> {
 }
 
 /// Returns the identifier when `line` is a `tested-example` marker.
+///
+/// The comment ends at its first `-->`, and anything after that other than
+/// spaces or tabs means the line is not a marker: a comment followed by prose
+/// is an HTML block, not a label for the fence below.
 pub(super) fn marker_identifier(line: &str) -> Option<&str> {
-    line.strip_prefix("<!-- tested-example:")?
-        .strip_suffix("-->")
-        .map(str::trim)
+    let inner = line.strip_prefix("<!-- tested-example:")?;
+    let close = inner.find("-->")?;
+    let identifier = inner.get(..close)?.trim();
+    inner
+        .get(close + 3..)
+        .filter(|rest| rest.chars().all(|c| matches!(c, ' ' | '\t')))
+        .map(|_| identifier)
 }

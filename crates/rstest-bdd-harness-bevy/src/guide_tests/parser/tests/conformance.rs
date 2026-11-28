@@ -198,3 +198,142 @@ fn a_valid_block_start_still_interrupts_a_list_item(#[case] line: &str, #[case] 
         "the control fence must be recorded for {line:?}, got {fences:?}"
     );
 }
+
+#[test]
+fn a_heading_before_an_unquoted_line_ends_the_quote() {
+    // A heading closes its paragraph, so the unquoted line below starts a new
+    // top-level block instead of lazily continuing the quote.
+    let text = concat!(
+        "> # Heading\n",
+        "Outside text\n",
+        "\n",
+        "<!-- tested-example: outside -->\n",
+        "```rust\n",
+        "let value = 1;\n",
+        "```\n",
+    );
+    let fences = parse_fences(text).expect("the quote ends after the heading");
+    assert_eq!(
+        fences.len(),
+        1,
+        "the marked fence must be recorded, got {fences:?}"
+    );
+}
+
+#[test]
+fn an_ordered_sibling_item_continues_the_list() {
+    // `2.` repeats the list's delimiter, so it starts a sibling item rather
+    // than continuing the previous item's paragraph.
+    let text = concat!(
+        "1. Item\n",
+        "2. second\n",
+        "\n",
+        "   <!-- tested-example: second -->\n",
+        "   ```rust\n",
+        "   let value = 1;\n",
+        "   ```\n",
+    );
+    let fences = parse_fences(text).expect("the sibling item continues the list");
+    assert_eq!(
+        fences.len(),
+        1,
+        "the marked fence must be recorded, got {fences:?}"
+    );
+}
+
+#[test]
+fn a_spaces_only_marker_pads_like_an_empty_item() {
+    let (indent, content) =
+        super::super::containers::list_marker(super::super::containers::Line::new("-   "))
+            .expect("the marker is recognised");
+    assert_eq!(indent, 2, "an empty item reserves one space of padding");
+    assert!(
+        content.as_str().is_empty(),
+        "the item has no content, got {:?}",
+        content.as_str()
+    );
+}
+
+#[test]
+fn a_thematic_break_may_separate_its_marks_with_tabs() {
+    assert!(
+        super::super::blocks::is_thematic_break("*\t*\t*"),
+        "tabs may separate the marks of a thematic break"
+    );
+}
+
+#[test]
+fn a_type_seven_tag_with_content_is_paragraph_text() {
+    // Only one complete tag alone on its line opens a type 7 block; content
+    // after the tag leaves it as paragraph text, so the fence interrupts it.
+    let text = concat!(
+        "<span>text\n",
+        "<!-- tested-example: after -->\n",
+        "```rust\n",
+        "let value = 1;\n",
+        "```\n",
+    );
+    let fences = parse_fences(text).expect("the span line is paragraph text");
+    assert_eq!(
+        fences.len(),
+        1,
+        "the marked fence must be recorded, got {fences:?}"
+    );
+}
+
+#[test]
+fn a_lone_complete_tag_still_opens_a_block() {
+    let text = concat!(
+        "<em>\n",
+        "<!-- tested-example: hidden -->\n",
+        "```rust\n",
+        "let value = 1;\n",
+        "```\n",
+    );
+    let error = parse_fences(text).expect_err("a marker inside HTML is rejected");
+    assert!(
+        error.contains("line 2") && error.contains("HTML block"),
+        "the marker on line 2 must be rejected as HTML content, got {error:?}"
+    );
+}
+
+#[test]
+fn any_raw_text_terminator_ends_a_raw_text_block() {
+    // `CommonMark` type 1 ends at any of the four closing tags.
+    let text = concat!(
+        "<script>\n",
+        "\n",
+        "</style>\n",
+        "\n",
+        "<!-- tested-example: after -->\n",
+        "```rust\n",
+        "let value = 1;\n",
+        "```\n",
+    );
+    let fences = parse_fences(text).expect("the style tag ends the script block");
+    assert_eq!(
+        fences.len(),
+        1,
+        "the marked fence must be recorded, got {fences:?}"
+    );
+}
+
+#[test]
+fn a_marker_with_trailing_prose_is_not_a_marker() {
+    let text = concat!(
+        "<!-- tested-example: a --> prose\n",
+        "```rust\n",
+        "let value = 1;\n",
+        "```\n",
+    );
+    let fences = parse_fences(text).expect("the marker is not recognised");
+    assert_eq!(
+        fences.len(),
+        1,
+        "the fence is still recorded, got {fences:?}"
+    );
+    assert!(
+        fences.first().is_some_and(|fence| fence.marker.is_none()),
+        "the fence must have no marker, got {fences:?}"
+    );
+}

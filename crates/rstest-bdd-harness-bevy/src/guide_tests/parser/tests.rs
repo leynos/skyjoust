@@ -19,6 +19,8 @@ mod conformance;
 mod html_blocks;
 #[path = "tests/html_containers.rs"]
 mod html_containers;
+#[path = "tests/properties.rs"]
+mod properties;
 
 /// Parses `text` and returns the single fence it must contain.
 fn single_fence<'a>(text: &'a str, description: &str) -> Fence<'a> {

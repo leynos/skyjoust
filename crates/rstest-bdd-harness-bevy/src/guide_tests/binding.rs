@@ -112,13 +112,29 @@ struct Fence<'a> {
 
 impl<'a> Fence<'a> {
     /// Returns the fence body that `marker` introduces in `guide`.
+    ///
+    /// The body ends at a line holding only the opener's delimiter character,
+    /// repeated at least as many times as the opener repeats it, matching the
+    /// closing rule the scanner applies. Searching for a bare run would cut the
+    /// body short at a shorter fence the example itself shows.
     fn in_guide(guide: &'a str) -> Option<Self> {
         let after_marker = guide.get(guide.find(MARKER_LINE)?..)?;
-        let content = after_marker.get(after_marker.find("```")? + 3..)?;
-        let body = content.get(content.find('\n')? + 1..)?;
-        Some(Self {
-            body: body.get(..body.find("```")?)?,
-        })
+        let opener_start = after_marker.find("```")?;
+        let opener = after_marker.get(opener_start..)?;
+        let length = opener.chars().take_while(|c| *c == '`').count();
+        let newline = opener.find('\n')?;
+        let body_start = opener_start + newline + 1;
+        let body = after_marker.get(body_start..)?;
+        let mut offset = 0;
+        for line in body.split_inclusive('\n') {
+            if closes_fence(line.trim_end_matches(['\n', '\r']), '`', length) {
+                return Some(Self {
+                    body: body.get(..offset)?,
+                });
+            }
+            offset += line.len();
+        }
+        None
     }
 
     /// Returns the feature path the fence binds.
@@ -138,6 +154,12 @@ impl<'a> Fence<'a> {
 
     /// Returns the step patterns the fence publishes.
     fn patterns(&self) -> Vec<Pattern<'a>> { self.body.lines().filter_map(published).collect() }
+}
+
+/// Whether `line` closes a fence of `character` at least `length` long.
+fn closes_fence(line: &str, character: char, length: usize) -> bool {
+    let run = line.chars().take_while(|c| *c == character).count();
+    run >= length && line.chars().skip(run).all(|c| matches!(c, ' ' | '\t'))
 }
 
 /// Returns the quoted text following `prefix` in `text`.

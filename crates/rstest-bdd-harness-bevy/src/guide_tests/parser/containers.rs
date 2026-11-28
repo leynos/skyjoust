@@ -7,7 +7,9 @@
 //! line is matched against each container from outermost to innermost, and a
 //! container that fails to match ends there together with everything inside it.
 
-use super::blocks::{is_ascii_blank, is_blank_after_prefixes, starts_block};
+use super::blocks::{is_blank_after_prefixes, starts_block};
+/// The fragment type, re-exported so callers keep naming `containers::Line`.
+pub(super) use super::line::Line;
 
 /// One open container with the identity a fence records.
 #[derive(Clone, Copy)]
@@ -28,7 +30,14 @@ enum Kind {
     /// A block quote, matched by a `>` marker on the line.
     Quote,
     /// A list item, matched by indentation to its content column.
-    Item { content_indent: usize },
+    Item {
+        content_indent: usize,
+        /// The ordered delimiter of the list this item belongs to, if ordered.
+        ///
+        /// A later marker is a sibling only when it repeats this delimiter;
+        /// a bullet item has none, so an ordered marker never continues it.
+        ordered: Option<char>,
+    },
 }
 
 /// Stack of containers open at the current line, in opening order.
@@ -41,6 +50,11 @@ pub(super) struct Containers {
     /// Defaults to `true` so the first line is never read as continuing a list
     /// item that has not opened yet.
     previous_blank: bool,
+    /// Whether the previous line was an `ATX` or setext heading.
+    ///
+    /// A heading closes its paragraph, so a later unindented line begins a new
+    /// block rather than lazily continuing one.
+    previous_heading: bool,
 }
 
 impl Containers {
@@ -70,13 +84,27 @@ impl Containers {
         let mut matched = 0;
         for entry in &self.entries {
             let Some(after) = match_entry(*entry, *rest) else {
-                self.reject_lazy_continuation(*entry, *rest)?;
+                self.reject_unnested(*entry, *rest)?;
                 break;
             };
             *rest = after;
             matched += 1;
         }
         Ok(matched)
+    }
+
+    /// Whether `line` starts a sibling item of `entry`'s list.
+    ///
+    /// `CommonMark` starts a new item at the list's own column, so a line that
+    /// does not reach the previous item's content column may still be a
+    /// sibling. Only an ordered marker with the same delimiter qualifies, and
+    /// only when the marker can interrupt a paragraph at all.
+    /// Accepts a sibling list item and rejects a lazy continuation.
+    fn reject_unnested(&self, entry: Entry, line: Line<'_>) -> Result<(), String> {
+        if is_sibling_item(entry, line) {
+            return Ok(());
+        }
+        self.reject_lazy_continuation(entry, line)
     }
 
     /// Rejects `line` when it lazily continues `entry`'s paragraph.
@@ -109,7 +137,19 @@ impl Containers {
     /// a new block, continues a `CommonMark` paragraph without its container
     /// prefix. The scanner cannot represent that, so it fails closed.
     fn is_lazy_continuation(&self, line: Line<'_>) -> bool {
-        !self.previous_blank && !line.is_blank() && !line.has_tab_indent() && !starts_block(line)
+        !self.previous_blank
+            && !self.previous_heading
+            && !line.is_blank()
+            && !line.has_tab_indent()
+            && !starts_block(line)
+    }
+
+    /// Records whether the scanned line held an `ATX` heading.
+    ///
+    /// The heading must be measured after the containers are stripped, because
+    /// `> # Heading` opens the quote and holds the heading inside it.
+    pub(super) fn observe_heading(&mut self, is_heading: bool) {
+        self.previous_heading = is_heading;
     }
 
     /// The identity of the innermost open container, or zero at the top level.
@@ -134,8 +174,11 @@ impl Containers {
 
     pub(super) fn open_quote(&mut self) { self.push(Kind::Quote); }
 
-    pub(super) fn open_item(&mut self, content_indent: usize) {
-        self.push(Kind::Item { content_indent });
+    pub(super) fn open_item(&mut self, content_indent: usize, ordered: Option<char>) {
+        self.push(Kind::Item {
+            content_indent,
+            ordered,
+        });
     }
 
     fn push(&mut self, kind: Kind) {
@@ -147,116 +190,32 @@ impl Containers {
     }
 }
 
+/// Whether `line` starts a sibling item of `entry`'s list.
+///
+/// `CommonMark` starts a new item at the list's own column, so a line that does
+/// not reach the previous item's content column may still be a sibling. Only an
+/// ordered marker repeating the list's delimiter qualifies; a bullet item has
+/// none, so an ordered marker never continues it.
+fn is_sibling_item(entry: Entry, line: Line<'_>) -> bool {
+    let Kind::Item { ordered, .. } = entry.kind else {
+        return false;
+    };
+    ordered.is_some_and(|previous| Some(previous) == ordered_delimiter(line))
+}
+
 /// Matches one open container against `line`, consuming its prefix.
 ///
 /// Returns the remaining fragment, or `None` when the line has left the
 /// container. A blank line satisfies a list item without consuming anything:
 /// the item stays open and resumes if a later line reaches its content column.
 fn match_entry(entry: Entry, line: Line<'_>) -> Option<Line<'_>> {
-    let Kind::Item { content_indent } = entry.kind else {
+    let Kind::Item { content_indent, .. } = entry.kind else {
         return line.strip_quote_marker();
     };
     if line.is_blank() {
         return Some(line);
     }
     line.strip_spaces(content_indent)
-}
-
-/// A line fragment measured from a container's content column.
-///
-/// Every helper below asks the same kind of question of the fragment: how many
-/// spaces lead it, which marker opens it, what follows. Carrying those
-/// operations on the fragment keeps bare strings out of the module's internal
-/// calls, so a fragment from one container is not passed where another
-/// container's fragment belongs.
-#[derive(Clone, Copy)]
-pub(super) struct Line<'a> {
-    text: &'a str,
-}
-
-impl<'a> Line<'a> {
-    pub(super) fn new(text: &'a str) -> Self { Self { text } }
-
-    pub(super) fn as_str(self) -> &'a str { self.text }
-
-    pub(super) fn is_blank(self) -> bool { is_ascii_blank(self.text) }
-
-    fn is_empty(self) -> bool { self.text.is_empty() }
-
-    fn len(self) -> usize { self.text.len() }
-
-    fn first_char(self) -> Option<char> { self.text.chars().next() }
-
-    /// Whether the leading whitespace contains a tab.
-    fn has_tab_indent(self) -> bool {
-        self.text
-            .chars()
-            .take_while(|character| character.is_whitespace())
-            .any(|character| character == '\t')
-    }
-
-    /// Rejects a fragment whose indentation starts with a tab.
-    ///
-    /// `CommonMark` measures indentation in columns, and partial tab-stop
-    /// arithmetic would either hide a fence or invent one. The guide uses
-    /// spaces, so failing closed keeps the checker honest for the layout it
-    /// actually receives. The check applies after every prefix strip, because
-    /// a tab is harmless as a block quote's marker padding but ambiguous as
-    /// the indentation of anything nested inside it.
-    pub(super) fn reject_tab_indent(self) -> Result<Self, String> {
-        if self.has_tab_indent() {
-            return Err("a tab-indented line is not supported; use spaces".to_owned());
-        }
-        Ok(self)
-    }
-
-    fn strip_char(self, prefix: char) -> Option<Self> {
-        self.text.strip_prefix(prefix).map(Self::new)
-    }
-
-    /// Consumes exactly `count` leading spaces.
-    fn strip_spaces(self, count: usize) -> Option<Self> {
-        let mut rest = self;
-        for _ in 0..count {
-            rest = rest.strip_char(' ')?;
-        }
-        Some(rest)
-    }
-
-    /// Splits at `count` bytes, failing when the fragment is shorter.
-    fn skip_bytes(self, count: usize) -> Option<Self> { self.text.get(count..).map(Self::new) }
-
-    fn leading_spaces(self) -> usize { self.text.bytes().take_while(|byte| *byte == b' ').count() }
-
-    fn leading_digits(self) -> usize { self.text.bytes().take_while(u8::is_ascii_digit).count() }
-
-    /// Whether a marker is followed by whitespace or the end of the line.
-    fn is_marker_terminator(self) -> bool {
-        self.is_empty() || self.text.starts_with(' ') || self.text.starts_with('\t')
-    }
-
-    /// Strips a block-quote marker with up to three leading spaces.
-    pub(super) fn strip_quote_marker(self) -> Option<Self> {
-        let leading = self.leading_spaces();
-        if leading > 3 {
-            return None;
-        }
-        let after = self.skip_bytes(leading)?.strip_char('>')?;
-        Some(after.strip_quote_padding())
-    }
-
-    /// Strips the optional space or tab that may follow a block-quote marker.
-    ///
-    /// `CommonMark` locates content by column, with tab stops every four
-    /// columns, so `>\t` begins a quoted line whose content is validly
-    /// indented. Treating the tab as the marker's padding keeps a following
-    /// fence delimiter visible to the checker; leaving it in place would hide
-    /// the fence.
-    pub(super) fn strip_quote_padding(self) -> Self {
-        self.strip_char(' ')
-            .or_else(|| self.strip_char('\t'))
-            .unwrap_or(self)
-    }
 }
 
 /// Spaces a tab advances from `column`, with tab stops every four columns.
@@ -282,9 +241,11 @@ pub(super) fn list_marker(line: Line<'_>) -> Option<(usize, Line<'_>)> {
 
 /// Splits the padding after a marker from the item's content.
 fn marker_padding<'a>(line: Line<'a>, rest: Line<'a>) -> Option<(usize, Line<'a>)> {
-    if rest.is_empty() {
-        // An empty item still reserves the marker's virtual trailing space.
-        return Some((1, rest));
+    if rest.is_empty() || rest.is_blank() {
+        // An item whose suffix is empty or only spaces reserves the marker's
+        // virtual trailing space, so `-   ` pads like `-` rather than taking
+        // the marker-padding rules for a row of spaces.
+        return Some((1, Line::new("")));
     }
     if let Some(after_tab) = rest.strip_char('\t') {
         let column = line.len() - rest.len();
@@ -323,6 +284,18 @@ fn list_marker_kind(line: Line<'_>) -> Option<(usize, Line<'_>)> {
     }
     let rest = after_digits.skip_bytes(delimiter.len_utf8())?;
     rest.is_marker_terminator().then_some((digits + 1, rest))
+}
+
+/// The delimiter of `line`'s ordered list marker, when it has one.
+///
+/// The delimiter is `.` or `)`; `CommonMark` starts a new list when it changes.
+pub(super) fn ordered_delimiter(line: Line<'_>) -> Option<char> {
+    let digits = line.leading_digits();
+    if !(1..=9).contains(&digits) {
+        return None;
+    }
+    let delimiter = line.skip_bytes(digits)?.first_char()?;
+    matches!(delimiter, '.' | ')').then_some(delimiter)
 }
 
 /// The start number of `line`'s ordered list marker, when it has one.

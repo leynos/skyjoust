@@ -216,7 +216,10 @@ cargo mutants --in-place -p rstest-bdd-harness-bevy \
 
 Run `cargo mutants --list` with the same file filters first, and treat the
 audit as advisory: a survivor is either killed by a new test or recorded with a
-reason in the ExecPlan's decision log.
+reason in the ExecPlan's decision log. Start the audit from a clean worktree
+and save copies of both audited files before it runs: `--in-place` rewrites
+them, and an interrupted run can leave mutated sources in the tree. The
+ExecPlan's recovery procedure describes how to restore them if that happens.
 
 ## 3. Validator module structure
 

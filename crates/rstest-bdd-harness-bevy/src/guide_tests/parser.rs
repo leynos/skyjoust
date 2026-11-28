@@ -18,13 +18,20 @@ mod blocks;
 mod containers;
 #[path = "parser/html.rs"]
 mod html;
+#[path = "parser/html_forms.rs"]
+mod html_forms;
 #[path = "parser/lexicon.rs"]
 mod lexicon;
+#[path = "parser/line.rs"]
+mod line;
+#[path = "parser/scan.rs"]
+mod scan;
 
-use blocks::{is_ascii_blank, is_thematic_break};
-use containers::{Containers, Line, list_marker, opens_tab_padded_item};
+use blocks::is_thematic_break;
+use containers::{Containers, Line, list_marker, opens_tab_padded_item, ordered_delimiter};
 use html::HtmlBlocks;
 use lexicon::{Delimiter, fence_delimiter, marker_identifier};
+use scan::{ContainerScan, Prefix, indented_content, is_blank_line};
 
 /// One fenced block and the marker immediately above it, if any.
 #[derive(Debug)]
@@ -99,6 +106,10 @@ impl<'a> FenceParser<'a> {
     /// a fence's own content is literal text whatever it looks like.
     fn visit(&mut self, line: &'a str, line_number: usize) -> Result<(), String> {
         let scan = self.scan(line)?;
+        self.containers.observe_heading(
+            scan.content
+                .is_some_and(|content| content.trim_start_matches(' ').starts_with('#')),
+        );
         if self.open.is_none() && self.html.intercept(&scan, line_number)? {
             // An HTML block is content, so it separates a marker from its
             // fence exactly as prose does; only blanks may intervene.
@@ -301,10 +312,12 @@ impl<'a> FenceParser<'a> {
         if opens_tab_padded_item(Line::new(stripped)) {
             return Err("a tab after a list marker is not supported; use spaces".to_owned());
         }
-        let Some((indent, content)) = list_marker(Line::new(stripped)) else {
+        let fragment = Line::new(stripped);
+        let Some((indent, content)) = list_marker(fragment) else {
             return Ok(None);
         };
-        self.containers.open_item(leading + indent);
+        self.containers
+            .open_item(leading + indent, ordered_delimiter(fragment));
         Ok(Some(content.as_str()))
     }
 
@@ -352,47 +365,6 @@ fn closes_open(
 /// Whether `scan` is in the same container as `open`.
 fn same_container(scan: &ContainerScan<'_>, open: &OpenFence<'_>) -> bool {
     scan.container == open.container
-}
-
-/// Whether `line` holds nothing but the container prefixes around it.
-///
-/// A blank line inside a block quote is written `>` rather than left empty, so
-/// testing only the raw text would report a marker above it as dangling and
-/// break the blank-line allowance for quoted examples. Whitespace left after
-/// the containers is still blank, because `CommonMark` does not start an
-/// indented code block on a blank line. An indented code line with any other
-/// content strips to no content at all; it is literal text, not a blank line,
-/// so that case stays non-blank and still rejects a dangling marker.
-fn is_blank_line(line: &str, scan: &ContainerScan<'_>) -> bool {
-    is_ascii_blank(line) || scan.content.is_some_and(is_ascii_blank)
-}
-
-/// Where one step of container stripping ended.
-enum Prefix<'a> {
-    /// A container opened; the line continues from its content.
-    Container(&'a str),
-    /// Four spaces began an indented code block.
-    IndentedCode,
-    /// No further container opened; this is the line's content.
-    Content(&'a str),
-}
-
-/// The content an indented code line keeps when it is blank.
-///
-/// A whitespace-only line is not code—`CommonMark` starts no indented code
-/// block on a blank line—so it keeps its text for `is_blank_line`.
-fn indented_content(rest: &str) -> Option<&str> { is_ascii_blank(rest).then_some(rest) }
-
-/// One line after its containers were stripped.
-struct ContainerScan<'a> {
-    /// Identity of the innermost containing block, zero at the top level.
-    container: usize,
-    /// Block-quote nesting depth.
-    quote_depth: usize,
-    /// Number of list items containing the line.
-    list_depth: usize,
-    /// The line's content, or `None` when it is indented code.
-    content: Option<&'a str>,
 }
 
 #[cfg(test)]

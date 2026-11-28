@@ -87,7 +87,7 @@ fn opens_text_block(trimmed: &str) -> bool {
     let Some(first) = trimmed.chars().next() else {
         return false;
     };
-    (first == '<' && super::html::interrupts_paragraph(Line::new(trimmed)))
+    (first == '<' && super::html_forms::interrupts_paragraph(Line::new(trimmed)))
         || is_thematic_break(trimmed)
         || fence_delimiter(trimmed).is_some()
         || (first == '#' && is_atx_heading(trimmed))
@@ -109,5 +109,8 @@ pub(super) fn is_thematic_break(text: &str) -> bool {
         return false;
     };
     let marks = text.chars().filter(|c| *c == character).count();
-    marks >= 3 && text.chars().all(|c| c == character || c == ' ')
+    marks >= 3
+        && text
+            .chars()
+            .all(|c| c == character || c == ' ' || c == '\t')
 }
