@@ -192,7 +192,7 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   towards the path and net-line limits, including when an ExecPlan is added or
   updated in the same change. The maintainer raised the limits from 32 paths
   and 2,000 net added lines on 2026-11-22; the Revision 50 tree at 52 paths and
-  7,817 net added lines is within them, so the scope tolerance is not exceeded
+  7,895 net added lines is within them, so the scope tolerance is not exceeded
   (see the next bullet for the earlier measurements and the escalation it
   closes).
 - Scope evidence (2026-11-20, Revision 12; limits raised 2026-11-22): the
@@ -1160,7 +1160,7 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
     the plan's context section is labelled as the pre-implementation baseline,
     and the acceptance count reads six scenario tests including the
     `should_panic` diagnostic.
-  - Scope: 52 non-ExecPlan paths and 7,817 net added lines (42 paths and 6,960
+  - Scope: 52 non-ExecPlan paths and 7,895 net added lines (42 paths and 7,038
     counting only code and tests). `cs delta refs/tmp/main` reports no issue.
   - Whitaker's 400-line limit moved the `Line` fragment into `parser/line.rs`,
     the scan result types into `parser/scan.rs`, and the HTML form classifiers
@@ -3712,6 +3712,23 @@ Downstream consumers need direct development dependencies on `rstest`,
   the maintainer decision the reviewer offers. The tree measures 42
   non-ExecPlan paths and 5,861 net added lines (32 paths and 5,038 counting
   only code and tests). No requirement, signature, or milestone changed.
+- Revision 50, 2026-11-28: the first formal review returned eleven inline
+  findings and two failed pre-merge checks. All eleven were checked against the
+  source and upheld: the guide fence locator ignored the opener's delimiter; a
+  thematic break rejected tabs; a heading left a paragraph open for a lazy
+  continuation; an ordered sibling item was rejected; a spaces-only marker
+  padded wrongly; type 7 blocks accepted content after the tag; raw-text blocks
+  recognised only their own closing tag; and a marker ignored its first `-->`.
+  Each is repaired with a regression. Six `proptest` properties now cover the
+  closing rule, containment, and marker attachment. The compile-time pre-merge
+  check is answered by ADR 010's recorded non-goal: `0.1.2` ships no `trybuild`
+  contract, and the design and README say so, assigning the fixtures to
+  `0.1.3`. Documentation findings corrected the audit recipe, the plan's
+  baseline labelling, and the scenario-test count. Whitaker's 400-line limit
+  moved `Line` into `parser/line.rs`, the scan types into `parser/scan.rs`, and
+  the HTML form classifiers into `parser/html_forms.rs`. The tree measures 52
+  non-ExecPlan paths and 7,895 net added lines (42 paths and 7,038 counting
+  only code and tests).
 - Revision 49, 2026-11-28: the Revision 48 assessment returned one finding,
   upheld. When a line ended the container holding the open HTML block,
   `visit_open` discarded the block and returned Markdown without asking whether
