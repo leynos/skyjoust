@@ -191,8 +191,8 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   size constraint or tolerance in this plan: only non-ExecPlan files count
   towards the path and net-line limits, including when an ExecPlan is added or
   updated in the same change. The maintainer raised the limits from 32 paths
-  and 2,000 net added lines on 2026-11-22; the Revision 50 tree at 52 paths and
-  7,895 net added lines is within them, so the scope tolerance is not exceeded
+  and 2,000 net added lines on 2026-11-22; the Revision 51 tree at 52 paths and
+  8,009 net added lines is within them, so the scope tolerance is not exceeded
   (see the next bullet for the earlier measurements and the escalation it
   closes).
 - Scope evidence (2026-11-20, Revision 12; limits raised 2026-11-22): the
@@ -1140,6 +1140,27 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   - Scope: 42 non-ExecPlan paths and 5,981 net added lines (32 paths and 5,097
     counting only code and tests), unchanged under the new base; no
     requirement, signature, or milestone changed.
+- [x] (2026-11-28) Revision 51: the Revision 50 assessment found four further
+  defects, all valid, and each is repaired with a regression proven red against
+  `f03d365` and green afterwards.
+  - An ordered sibling marker must be a real list marker: `2.foo` has no
+    terminator after its delimiter, so it neither starts an item nor continues
+    the list. The item stays open and the line is reported as a lazy
+    continuation.
+  - Heading detection reuses the `ATX` predicate, so `#not-a-heading` is
+    paragraph text. The regression keeps the hash line inside the item and
+    checks that the following unindented line is rejected as a lazy
+    continuation.
+  - The guide fence locator accepts either delimiter character, an opener and
+    closer indented by up to three spaces, and a closer at least as long as the
+    opener, matching the scanner. Four cases cover backtick, tilde, indented,
+    and under-long closers.
+  - The acceptance count now reads seven scenario bindings across six feature
+    scenarios: five normal bindings and two `should_panic` bindings of the same
+    failing scenario.
+  - Scope: 52 non-ExecPlan paths and 8,009 net added lines (42 paths and 7,152
+    counting only code and tests). `cs delta refs/tmp/main` reports no issue.
+
 - [x] (2026-11-28) Revision 50: the first formal review returned eleven inline
   findings and two failed pre-merge checks; the scanner findings are repaired
   and the pre-merge items are answered.
@@ -1158,8 +1179,8 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
     and README now say so and assign the fixtures to roadmap `0.1.3`.
   - Documentation: the audit recipe requires a clean worktree and saved copies,
     the plan's context section is labelled as the pre-implementation baseline,
-    and the acceptance count reads six scenario tests including the
-    `should_panic` diagnostic.
+    and the acceptance count reads seven bindings across six feature scenarios,
+    including both `should_panic` bindings of the same failing scenario.
   - Scope: 52 non-ExecPlan paths and 7,895 net added lines (42 paths and 7,038
     counting only code and tests). `cs delta refs/tmp/main` reports no issue.
   - Whitaker's 400-line limit moved the `Line` fragment into `parser/line.rs`,
@@ -2973,8 +2994,9 @@ with no Bevy or profile dependency. If `harness.rs` approaches 400 lines, move
   nothing else uses them.
 - Requirements: EP-REQ-4, L3, EP-INV-6, EP-INV-8 (through the macro),
   EP-INV-14.
-- Acceptance: `make test` shows six passing scenario tests, one of them the
-  single `should_panic` diagnostic scenario; gates pass.
+- Acceptance: `make test` shows seven passing scenario bindings across six
+  feature scenarios — five normal bindings and two `should_panic` bindings of
+  the same failing scenario; gates pass.
 - Conformance check: the bare name and the alias both compile (RM-3);
   `headless_scenario.feature` is byte-for-byte unchanged (design §9).
 - Recovery: revert milestone commits; the EP-M3 plateau remains valid.
@@ -3198,8 +3220,10 @@ Quality criteria:
 
 Behavioural acceptance, observable by a human:
 
-1. The focused run filtered to `headless_scenario` lists six passing
-   scenario tests, one of them the `should_panic` diagnostic scenario.
+1. The focused run filtered to `headless_scenario` lists seven passing
+   scenario bindings across six feature scenarios: five normal bindings and two
+   `should_panic` bindings of the same failing scenario, each asserting a
+   different message about it.
 2. Optional colour, not acceptance: temporarily change
    `Then the toy counter reads 3` to `4`. The failure output printed by Nextest
    contains a line beginning
@@ -3712,6 +3736,16 @@ Downstream consumers need direct development dependencies on `rstest`,
   the maintainer decision the reviewer offers. The tree measures 42
   non-ExecPlan paths and 5,861 net added lines (32 paths and 5,038 counting
   only code and tests). No requirement, signature, or milestone changed.
+- Revision 51, 2026-11-28: the Revision 50 assessment returned four findings,
+  all upheld. `ordered_delimiter` accepted `2.foo` as a sibling marker although
+  the delimiter must be followed by whitespace or the end of the line; the
+  heading check used a bare `#` prefix instead of the `ATX` predicate; the
+  guide fence locator searched only for backtick openers and required the
+  closer at column zero; and the plan's acceptance count ignored the second
+  `should_panic` binding. Each is repaired and pinned, the locator by a
+  parameterized table over its four valid and invalid forms. The tree measures
+  52 non-ExecPlan paths and 8,009 net added lines (42 paths and 7,152 counting
+  only code and tests).
 - Revision 50, 2026-11-28: the first formal review returned eleven inline
   findings and two failed pre-merge checks. All eleven were checked against the
   source and upheld: the guide fence locator ignored the opener's delimiter; a

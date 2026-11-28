@@ -113,24 +113,22 @@ struct Fence<'a> {
 impl<'a> Fence<'a> {
     /// Returns the fence body that `marker` introduces in `guide`.
     ///
-    /// The body ends at a line holding only the opener's delimiter character,
-    /// repeated at least as many times as the opener repeats it, matching the
-    /// closing rule the scanner applies. Searching for a bare run would cut the
-    /// body short at a shorter fence the example itself shows.
+    /// The opener may be a backtick or tilde fence indented by up to three
+    /// spaces, and the body ends at a line holding only the opener's delimiter
+    /// character, repeated at least as many times and indented by at most three
+    /// spaces. That is the closing rule the scanner applies, so a shorter fence
+    /// the example itself shows does not cut the body short.
     fn in_guide(guide: &'a str) -> Option<Self> {
         let after_marker = guide.get(guide.find(MARKER_LINE)?..)?;
-        let opener_start = after_marker.find("```")?;
-        let opener = after_marker.get(opener_start..)?;
-        let length = opener.chars().take_while(|c| *c == '`').count();
-        let newline = opener.find('\n')?;
-        let body_start = opener_start + newline + 1;
-        let body = after_marker.get(body_start..)?;
-        let mut offset = 0;
-        for line in body.split_inclusive('\n') {
-            if closes_fence(line.trim_end_matches(['\n', '\r']), '`', length) {
-                return Some(Self {
-                    body: body.get(..offset)?,
-                });
+        let mut lines = after_marker.split_inclusive('\n');
+        let (character, length) = lines
+            .by_ref()
+            .find_map(|line| fence_delimiter(line.trim_end_matches(['\n', '\r'])))?;
+        let mut offset = after_marker.len() - lines.clone().map(str::len).sum::<usize>();
+        for line in lines {
+            let text = line.trim_end_matches(['\n', '\r']);
+            if closes_fence(text, character, length) {
+                return after_marker.get(..offset).map(|body| Self { body });
             }
             offset += line.len();
         }
@@ -156,10 +154,38 @@ impl<'a> Fence<'a> {
     fn patterns(&self) -> Vec<Pattern<'a>> { self.body.lines().filter_map(published).collect() }
 }
 
+/// The delimiter of `line`'s fence opener, if it has one.
+///
+/// An opener may be indented by up to three spaces. A backtick fence's info
+/// string cannot contain a backtick, so an inline code span is not an opener.
+fn fence_delimiter(line: &str) -> Option<(char, usize)> {
+    let trimmed = line.trim_start_matches(' ');
+    if line.len() - trimmed.len() > 3 {
+        return None;
+    }
+    let character = trimmed.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    let length = trimmed.chars().take_while(|c| *c == character).count();
+    if length < 3 {
+        return None;
+    }
+    let trailing = trimmed.get(length..)?;
+    if character == '`' && trailing.contains('`') {
+        return None;
+    }
+    Some((character, length))
+}
+
 /// Whether `line` closes a fence of `character` at least `length` long.
+///
+/// A closer may be indented by up to three spaces and carries only trailing
+/// spaces or tabs.
 fn closes_fence(line: &str, character: char, length: usize) -> bool {
-    let run = line.chars().take_while(|c| *c == character).count();
-    run >= length && line.chars().skip(run).all(|c| matches!(c, ' ' | '\t'))
+    let trimmed = line.trim_start_matches(' ');
+    if line.len() - trimmed.len() > 3 {
+        return false;
+    }
+    let run = trimmed.chars().take_while(|c| *c == character).count();
+    run >= length && trimmed.chars().skip(run).all(|c| matches!(c, ' ' | '\t'))
 }
 
 /// Returns the quoted text following `prefix` in `text`.
@@ -297,4 +323,35 @@ fn placeholder_matching_is_decided_by_the_pattern(#[case] case: (&str, &str, boo
         expected,
         "pattern {pattern:?} against {text:?}"
     );
+}
+
+#[rstest]
+#[case("```rust", "```", true)]
+#[case("~~~rust", "~~~", true)]
+#[case("  ```rust", "  ```", true)]
+#[case("````rust", "```", false)]
+fn the_locator_accepts_every_fence_form(
+    #[case] opener: &str,
+    #[case] closer: &str,
+    #[case] found: bool,
+) {
+    // The locator mirrors the scanner: either delimiter character, an opener
+    // and closer indented by up to three spaces, and a closer at least as long
+    // as the opener.
+    let guide = format!("{MARKER_LINE}\n{opener}\npath = \"a.feature\"\n{closer}\n");
+    let located = Fence::in_guide(&guide);
+
+    assert_eq!(
+        located.is_some(),
+        found,
+        "opener {opener:?} with closer {closer:?} must be found only when valid"
+    );
+    if found {
+        let body = located.expect("the fence was located");
+        assert!(
+            body.path() == Some("a.feature"),
+            "the body must include the path attribute, got {:?}",
+            body.body
+        );
+    }
 }

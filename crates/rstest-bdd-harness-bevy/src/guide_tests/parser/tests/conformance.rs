@@ -337,3 +337,53 @@ fn a_marker_with_trailing_prose_is_not_a_marker() {
         "the fence must have no marker, got {fences:?}"
     );
 }
+
+#[test]
+fn an_ordered_marker_without_a_terminator_is_not_a_sibling() {
+    // `2.foo` is not a list marker at all, so it neither starts an item nor
+    // continues the list; the item stays open and its fence remains visible.
+    let text = concat!(
+        "<!-- tested-example: control -->\n",
+        "```rust\n",
+        "let control = 1;\n",
+        "```\n",
+        "\n",
+        "1. Item\n",
+        "2.foo\n",
+        "\n",
+        "   ```rust\n",
+        "   let value = 1;\n",
+        "   ```\n",
+    );
+    let error = parse_fences(text).expect_err("the lazy continuation is rejected");
+    assert!(
+        error.contains("2.foo") && error.contains("continues a list item"),
+        "the line must be reported as a lazy list continuation, got {error:?}"
+    );
+}
+
+#[test]
+fn a_hash_without_a_space_is_not_a_heading() {
+    // `#not-a-heading` is paragraph text inside the item, so the paragraph is
+    // still open and the unindented line below is a lazy continuation. Were it
+    // mistaken for a heading, the item would be dropped silently.
+    let text = concat!(
+        "<!-- tested-example: control -->\n",
+        "```rust\n",
+        "let control = 1;\n",
+        "```\n",
+        "\n",
+        "- Item\n",
+        "  #not-a-heading\n",
+        "outside\n",
+        "\n",
+        "    ```rust\n",
+        "    let value = 1;\n",
+        "    ```\n",
+    );
+    let error = parse_fences(text).expect_err("the lazy continuation is rejected");
+    assert!(
+        error.contains("outside") && error.contains("continues a list item"),
+        "the unindented line must be reported as a lazy continuation, got {error:?}"
+    );
+}

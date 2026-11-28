@@ -294,8 +294,15 @@ pub(super) fn ordered_delimiter(line: Line<'_>) -> Option<char> {
     if !(1..=9).contains(&digits) {
         return None;
     }
-    let delimiter = line.skip_bytes(digits)?.first_char()?;
-    matches!(delimiter, '.' | ')').then_some(delimiter)
+    let after_digits = line.skip_bytes(digits)?;
+    let delimiter = after_digits.first_char()?;
+    if !matches!(delimiter, '.' | ')') {
+        return None;
+    }
+    // `2.foo` is not a list marker: the delimiter must be followed by
+    // whitespace or the end of the line.
+    let rest = after_digits.skip_bytes(delimiter.len_utf8())?;
+    rest.is_marker_terminator().then_some(delimiter)
 }
 
 /// The start number of `line`'s ordered list marker, when it has one.

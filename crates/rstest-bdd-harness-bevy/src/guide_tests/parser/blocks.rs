@@ -94,7 +94,7 @@ fn opens_text_block(trimmed: &str) -> bool {
 }
 
 /// Whether `text` is an `ATX` heading: one to six `#` then a space or the end.
-fn is_atx_heading(text: &str) -> bool {
+pub(super) fn is_atx_heading(text: &str) -> bool {
     let hashes = text.chars().take_while(|c| *c == '#').count();
     if !(1..=6).contains(&hashes) {
         return false;

@@ -27,7 +27,7 @@ mod line;
 #[path = "parser/scan.rs"]
 mod scan;
 
-use blocks::is_thematic_break;
+use blocks::{is_atx_heading, is_thematic_break};
 use containers::{Containers, Line, list_marker, opens_tab_padded_item, ordered_delimiter};
 use html::HtmlBlocks;
 use lexicon::{Delimiter, fence_delimiter, marker_identifier};
@@ -108,7 +108,7 @@ impl<'a> FenceParser<'a> {
         let scan = self.scan(line)?;
         self.containers.observe_heading(
             scan.content
-                .is_some_and(|content| content.trim_start_matches(' ').starts_with('#')),
+                .is_some_and(|content| is_atx_heading(content.trim_start_matches(' '))),
         );
         if self.open.is_none() && self.html.intercept(&scan, line_number)? {
             // An HTML block is content, so it separates a marker from its
