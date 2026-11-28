@@ -191,8 +191,8 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   size constraint or tolerance in this plan: only non-ExecPlan files count
   towards the path and net-line limits, including when an ExecPlan is added or
   updated in the same change. The maintainer raised the limits from 32 paths
-  and 2,000 net added lines on 2026-11-22; the Revision 51 tree at 52 paths and
-  8,009 net added lines is within them, so the scope tolerance is not exceeded
+  and 2,000 net added lines on 2026-11-22; the Revision 52 tree at 53 paths and
+  8,115 net added lines is within them, so the scope tolerance is not exceeded
   (see the next bullet for the earlier measurements and the escalation it
   closes).
 - Scope evidence (2026-11-20, Revision 12; limits raised 2026-11-22): the
@@ -1140,6 +1140,23 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   - Scope: 42 non-ExecPlan paths and 5,981 net added lines (32 paths and 5,097
     counting only code and tests), unchanged under the new base; no
     requirement, signature, or milestone changed.
+- [x] (2026-11-28) Revision 52: the Revision 51 assessment found two further
+  defects in the guide fence locator, both valid, and each is repaired with a
+  regression proven red against `9d56a8c` and green afterwards.
+  - The locator returned a slice starting at the marker, so an opener's info
+    string could supply the `path` and `index` values the body must carry. It
+    now returns only the lines between the opener and the closer. The
+    regression gives the info string conflicting values and asserts the
+    attribute wins and the opener is absent from the body.
+  - The locator searched raw lines, so a block-quoted or listed fence was
+    missed. Openers now tolerate block-quote prefixes and a list marker, and
+    closers tolerate block-quote prefixes and indentation, matching the scanner.
+    Parameterized regressions cover a quoted and a listed fence.
+  - Whitaker's 400-line limit moved the locator into
+    `guide_tests/binding/fence.rs` (226 lines), leaving `binding.rs` at 237.
+  - Scope: 53 non-ExecPlan paths and 8,115 net added lines (43 paths and 7,258
+    counting only code and tests). `cs delta refs/tmp/main` reports no issue.
+
 - [x] (2026-11-28) Revision 51: the Revision 50 assessment found four further
   defects, all valid, and each is repaired with a regression proven red against
   `f03d365` and green afterwards.
@@ -3736,6 +3753,16 @@ Downstream consumers need direct development dependencies on `rstest`,
   the maintainer decision the reviewer offers. The tree measures 42
   non-ExecPlan paths and 5,861 net added lines (32 paths and 5,038 counting
   only code and tests). No requirement, signature, or milestone changed.
+- Revision 52, 2026-11-28: the Revision 51 assessment returned two findings in
+  the guide fence locator, both upheld. The body slice began at the marker and
+  so included the opener's info string, which `path` and `index` then read in
+  preference to the attributes; the slice now starts after the opener. The
+  locator also searched raw lines, missing a block-quoted or listed fence; it
+  now strips block-quote prefixes and one list marker for openers, and
+  block-quote prefixes and indentation for closers. The locator moved into
+  `guide_tests/binding/fence.rs` to stay inside Whitaker's 400-line limit. The
+  tree measures 53 non-ExecPlan paths and 8,115 net added lines (43 paths and
+  7,258 counting only code and tests).
 - Revision 51, 2026-11-28: the Revision 50 assessment returned four findings,
   all upheld. `ordered_delimiter` accepted `2.foo` as a sibling marker although
   the delimiter must be followed by whitespace or the end of the line; the
