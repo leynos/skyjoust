@@ -49,6 +49,11 @@ fn every_published_pattern_binds_a_step_of_the_selected_scenario() {
         "the fence must bind the feature this crate ships"
     );
     let index = fence.index().expect("the fence selects a scenario");
+    assert_eq!(
+        Feature::name(index).as_deref(),
+        Some("Steps share one application across ticks"),
+        "the attribute index must select the scenario the guide's driver runs"
+    );
     let steps = Feature::steps(index);
     let patterns = published_patterns(&fence);
 
@@ -111,6 +116,15 @@ impl Pattern<'_> {
 struct Feature;
 
 impl Feature {
+    /// Returns the `Scenario:` name at zero-based `index`.
+    fn name(index: usize) -> Option<String> {
+        FEATURE
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("Scenario:"))
+            .nth(index)
+            .map(|name| name.trim().to_owned())
+    }
+
     /// Returns the steps of the scenario at zero-based `index`.
     ///
     /// The scenario macro's `index` attribute is zero-based, so `index = 1`
@@ -327,6 +341,8 @@ fn a_comment_cannot_shadow_the_scenario_attribute(#[case] comment: &str) {
 #[case("const _: () = (); /*\n#[given(\"a fake step\")]\n*/\n")]
 #[case("/* outer\n    /* nested */\n#[given(\"a fake step\")]\n*/\n")]
 #[case("/* outer\n\" /* inner */\n#[given(\"a fake step\")]\n*/\n")]
+#[case("const TEXT: &str = r\"\n#[given(\"a fake step\")]\n\";\n")]
+#[case("const NOTE: &str = \"note\"; /*\n#[given(\"a fake step\")]\n*/\n")]
 fn literal_content_does_not_publish_a_pattern(#[case] literal: &str) {
     let guide = format!("{MARKER_LINE}\n```rust\n{literal}#[given(\"the real step\")]\n```\n");
     let fence = Fence::in_guide(&guide).expect("the fence is located");

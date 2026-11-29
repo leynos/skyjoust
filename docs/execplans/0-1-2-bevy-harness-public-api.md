@@ -191,8 +191,8 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   size constraint or tolerance in this plan: only non-ExecPlan files count
   towards the path and net-line limits, including when an ExecPlan is added or
   updated in the same change. The maintainer raised the limits from 32 paths
-  and 2,000 net added lines on 2026-11-22; the Revision 58 tree at 56 paths and
-  8,460 net added lines is within them, so the scope tolerance is not exceeded
+  and 2,000 net added lines on 2026-11-22; the Revision 59 tree at 56 paths and
+  8,482 net added lines is within them, so the scope tolerance is not exceeded
   (see the next bullet for the earlier measurements and the escalation it
   closes).
 - Scope evidence (2026-11-20, Revision 12; limits raised 2026-11-22): the
@@ -1140,6 +1140,24 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   - Scope: 42 non-ExecPlan paths and 5,981 net added lines (32 paths and 5,097
     counting only code and tests), unchanged under the new base; no
     requirement, signature, or milestone changed.
+- [x] (2026-11-29) Revision 59: the Revision 58 assessment found two further
+  lexical gaps, both valid, and they prompted removing the fragile parsing
+  rather than patching it again.
+  - The users' guide's hidden driver no longer parses the attribute at all: it
+    selects the published scenario by name. The binding check, which reads
+    `path` and `index` from the attribute, now also asserts that the index
+    selects that named scenario, so the two checks still pin the attribute
+    without a lexer in the documentation.
+  - The binding's attribute scanner now lexes each line: normal strings,
+    escape sequences, character literals, raw strings with any hash count, and
+    nested block comments, so a comment after a completed string or a zero-hash
+    raw string is classified correctly. Two cases cover `r"` and
+    `"note"; /*`.
+  - A `Cursor` and `StringState` keep the lexer's primitive arguments below
+    CodeScene's threshold; `attributes.rs` scores 10.00.
+  - Scope: 56 non-ExecPlan paths and 8,482 net added lines (46 paths and 7,626
+    counting only code and tests). `cs delta refs/tmp/main` reports no issue.
+
 - [x] (2026-11-29) Revision 58: the Revision 57 assessment found two further
   lexical defects, both valid.
   - The guide driver's comment test treated a line that both opened and closed
@@ -3855,6 +3873,16 @@ Downstream consumers need direct development dependencies on `rstest`,
   the maintainer decision the reviewer offers. The tree measures 42
   non-ExecPlan paths and 5,861 net added lines (32 paths and 5,038 counting
   only code and tests). No requirement, signature, or milestone changed.
+- Revision 59, 2026-11-29: the Revision 58 assessment returned two findings,
+  both upheld. The guide driver's hand-rolled attribute scan missed zero-hash
+  raw strings, and the binding's quote guard misread a comment after a
+  completed string. Rather than extend two partial lexers, the driver now
+  selects the published scenario by name, and the binding check asserts that
+  the attribute's index selects that same named scenario; the binding's scanner
+  became a small per-line lexer covering normal strings, escapes, character
+  literals, raw strings with any hash count, and nested comments. The tree
+  measures 56 non-ExecPlan paths and 8,482 net added lines (46 paths and 7,626
+  counting only code and tests).
 - Revision 58, 2026-11-29: the Revision 57 assessment returned two findings,
   both upheld. The guide driver's comment test let a line that opened and
   closed a nested comment end the outer comment, so the driver could select a

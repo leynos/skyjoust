@@ -85,107 +85,173 @@ struct Literals {
 }
 
 impl Literals {
-    /// Updates the literal state and reports whether `text` is literal.
+    /// Updates the lexical state and reports whether the line is literal.
     fn skips(&mut self, text: Text<'_>) -> bool {
-        match (self.raw_hashes, self.comment_depth) {
-            (Some(hashes), _) => self.close_raw(text, hashes),
-            (None, depth) if depth > 0 => self.advance_comment(text),
-            (None, _) => self.opens_literal(text),
-        }
+        let was_literal = self.raw_hashes.is_some() || self.comment_depth > 0;
+        let enters = self.scan(text.as_str());
+        was_literal || enters
     }
 
-    /// Advances an open raw string, reporting that the line is literal.
-    fn close_raw(&mut self, text: Text<'_>, hashes: usize) -> bool {
-        if closes_raw_string(text, hashes) {
-            self.raw_hashes = None;
-        }
-        true
-    }
-
-    /// Advances an open block comment, reporting that the line is literal.
-    fn advance_comment(&mut self, text: Text<'_>) -> bool {
-        self.comment_depth = comment_depth(text.as_str(), self.comment_depth);
-        true
-    }
-
-    /// Opens a literal when `text` starts one, reporting that it did.
-    fn opens_literal(&mut self, text: Text<'_>) -> bool {
-        if let Some((hashes, rest)) = raw_string_opener(text) {
-            if !closes_raw_string(rest, hashes) {
-                self.raw_hashes = Some(hashes);
+    /// Scans one line, reporting whether it enters a string or comment.
+    ///
+    /// A line can hold code before a comment (`let x = 1; /*`), a completed
+    /// string before one (`let s = "x"; /*`), or a character literal such as
+    /// `'"'`, so the scan tracks normal strings, character literals, raw
+    /// strings, and nested block comments together.
+    fn scan(&mut self, line: &str) -> bool {
+        let characters: Vec<char> = line.chars().collect();
+        let mut cursor = Cursor::default();
+        let mut literal = self.raw_hashes.is_some() || self.comment_depth > 0;
+        let mut string = StringState::default();
+        while let Some(character) = cursor.get(&characters) {
+            if let Some(hashes) = self.raw_hashes {
+                cursor = advance_raw(&characters, cursor, hashes, &mut self.raw_hashes);
+                continue;
             }
-            return true;
+            if self.comment_depth > 0 {
+                cursor = advance_comment(&characters, cursor, &mut self.comment_depth);
+                continue;
+            }
+            if string.open {
+                cursor = string.advance(&characters, cursor);
+                continue;
+            }
+            cursor = match (character, cursor.ahead().get(&characters)) {
+                ('/', Some('/')) => break,
+                ('/', Some('*')) => {
+                    self.comment_depth = 1;
+                    literal = true;
+                    cursor.ahead().ahead()
+                }
+                ('"', _) => {
+                    string.open = true;
+                    cursor.ahead()
+                }
+                ('\'', _) => skip_char_literal(&characters, cursor),
+                ('r', _) if opens_raw(&characters, cursor) => {
+                    let hashes = raw_hashes(&characters, cursor);
+                    self.raw_hashes = Some(hashes);
+                    literal = true;
+                    cursor.ahead_by(hashes + 2)
+                }
+                _ => cursor.ahead(),
+            };
         }
-        let depth = comment_depth(text.as_str(), 0);
-        if depth > 0 {
-            self.comment_depth = depth;
-            return true;
-        }
-        false
+        literal
     }
 }
 
-/// Returns the hash count and remaining text when `text` opens a raw string.
-fn raw_string_opener(text: Text<'_>) -> Option<(usize, Text<'_>)> {
-    let bytes = text.as_str().as_bytes();
-    for (index, byte) in bytes.iter().enumerate() {
-        let continues_identifier = bytes
-            .get(index.wrapping_sub(1))
-            .is_some_and(|previous| previous.is_ascii_alphanumeric() || *previous == b'_');
-        if *byte != b'r' || continues_identifier {
-            continue;
-        }
-        let mut cursor = index + 1;
-        while bytes.get(cursor) == Some(&b'#') {
-            cursor += 1;
-        }
-        if bytes.get(cursor) == Some(&b'"') {
-            return Some((cursor - index - 1, Text(text.as_str().get(cursor + 1..)?)));
-        }
-    }
-    None
+/// A character position within the scanned line.
+#[derive(Clone, Copy, Default)]
+struct Cursor(usize);
+
+impl Cursor {
+    fn get(self, characters: &[char]) -> Option<char> { characters.get(self.0).copied() }
+
+    fn ahead(self) -> Self { Self(self.0 + 1) }
+
+    fn ahead_by(self, count: usize) -> Self { Self(self.0 + count) }
 }
 
-/// The block-comment depth after scanning `text` from `start` depth.
-///
-/// Rust's block comments nest, so the scan counts openers and closers rather
-/// than stopping at the first `*/`. A `/*` after a quote on the same line is
-/// treated as string content, which keeps `let s = "/*";` from opening one.
-fn comment_depth(text: &str, start: usize) -> usize {
-    // Inside a comment every character is comment text, so the scan covers the
-    // whole line. A fresh comment opens only where `/*` is not string content.
-    let scan_from = if start > 0 {
-        0
+/// Whether a normal string is open and whether the last character escaped.
+#[derive(Default)]
+struct StringState {
+    open: bool,
+    escaped: bool,
+}
+
+impl StringState {
+    /// Advances one character, updating the string and escape state.
+    fn advance(&mut self, characters: &[char], cursor: Cursor) -> Cursor {
+        match cursor.get(characters) {
+            Some('\\') if !self.escaped => self.escaped = true,
+            Some('"') if !self.escaped => self.open = false,
+            _ => self.escaped = false,
+        }
+        cursor.ahead()
+    }
+}
+
+/// Advances an open raw string by one character, clearing it when it closes.
+fn advance_raw(
+    characters: &[char],
+    cursor: Cursor,
+    hashes: usize,
+    raw: &mut Option<usize>,
+) -> Cursor {
+    let closes = cursor.get(characters) == Some('"') && closes_raw(characters, cursor, hashes);
+    if closes {
+        *raw = None;
+    }
+    cursor.ahead()
+}
+
+/// Advances an open block comment by one delimiter.
+fn advance_comment(characters: &[char], cursor: Cursor, depth: &mut usize) -> Cursor {
+    match (cursor.get(characters), cursor.ahead().get(characters)) {
+        (Some('/'), Some('*')) => {
+            *depth += 1;
+            cursor.ahead().ahead()
+        }
+        (Some('*'), Some('/')) => {
+            *depth = depth.saturating_sub(1);
+            cursor.ahead().ahead()
+        }
+        _ => cursor.ahead(),
+    }
+}
+
+/// Whether `cursor` starts a raw string that is not inside an identifier.
+fn opens_raw(characters: &[char], cursor: Cursor) -> bool {
+    let boundary = cursor.0 == 0
+        || characters
+            .get(cursor.0 - 1)
+            .is_none_or(|previous| !previous.is_alphanumeric() && *previous != '_');
+    if !boundary || cursor.get(characters) != Some('r') {
+        return false;
+    }
+    let hashes = raw_hashes(characters, cursor);
+    cursor.ahead_by(hashes).ahead().get(characters) == Some('"')
+}
+
+/// The number of `#` characters after the `r` at `cursor`.
+fn raw_hashes(characters: &[char], cursor: Cursor) -> usize {
+    characters
+        .get(cursor.0 + 1..)
+        .unwrap_or_default()
+        .iter()
+        .take_while(|character| **character == '#')
+        .count()
+}
+
+/// Whether the quote at `cursor` closes a raw string with `hashes` hashes.
+fn closes_raw(characters: &[char], cursor: Cursor, hashes: usize) -> bool {
+    raw_hashes_from(characters, cursor) >= hashes
+}
+
+/// The number of `#` characters immediately after `cursor`.
+fn raw_hashes_from(characters: &[char], cursor: Cursor) -> usize {
+    characters
+        .get(cursor.0 + 1..)
+        .unwrap_or_default()
+        .iter()
+        .take_while(|character| **character == '#')
+        .count()
+}
+
+/// Skips a character literal starting at `cursor`, returning the next cursor.
+fn skip_char_literal(characters: &[char], cursor: Cursor) -> Cursor {
+    let escaped = cursor.ahead().get(characters) == Some('\\');
+    let close = if escaped {
+        cursor.ahead_by(3)
     } else {
-        let Some(open) = text.find("/*") else {
-            return 0;
-        };
-        if text.get(..open).is_some_and(|before| before.contains('"')) {
-            return 0;
-        }
-        open
+        cursor.ahead_by(2)
     };
-    let mut characters = text.get(scan_from..).unwrap_or_default().chars().peekable();
-    let mut depth = start;
-    while let Some(character) = characters.next() {
-        match (character, characters.peek().copied()) {
-            ('/', Some('*')) => {
-                depth += 1;
-                characters.next();
-            }
-            ('*', Some('/')) => {
-                depth = depth.saturating_sub(1);
-                characters.next();
-            }
-            _ => {}
-        }
+    if close.get(characters) == Some('\'') {
+        close.ahead()
+    } else {
+        cursor.ahead()
     }
-    depth
-}
-
-/// Whether `text` closes a raw string opened with `hashes` hashes.
-fn closes_raw_string(text: Text<'_>, hashes: usize) -> bool {
-    text.as_str().contains(&format!("\"{}", "#".repeat(hashes)))
 }
 
 /// Returns the step attribute `line` declares, if it declares one.

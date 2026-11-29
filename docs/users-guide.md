@@ -326,62 +326,16 @@ fn then_frame_count_reads(
 #         .split("<!-- tested-example: bevy-harness-scenario -->")
 #         .nth(1)
 #         .expect("the guide carries the scenario fence");
-#     let mut attribute = String::new();
-#     let mut raw: Option<usize> = None;
-#     let mut comment = 0usize;
-#     for line in fence.lines() {
-#         let text = line.trim_start();
-#         if let Some(hashes) = raw {
-#             if text.contains(&format!("\"{}", "#".repeat(hashes))) {
-#                 raw = None;
-#             }
-#             continue;
-#         }
-#         if comment > 0 {
-#             comment += text.matches("/*").count();
-#             comment = comment.saturating_sub(text.matches("*/").count());
-#             continue;
-#         }
-#         if let Some(open) = text.find("r#") {
-#             let hashes = text[open + 1..].chars().take_while(|c| *c == '#').count();
-#             if text[open + 1 + hashes..].starts_with('"') {
-#                 raw = Some(hashes);
-#                 continue;
-#             }
-#         }
-#         if let Some(open) = text.find("/*") {
-#             let rest = &text[open..];
-#             comment = rest
-#                 .matches("/*")
-#                 .count()
-#                 .saturating_sub(rest.matches("*/").count());
-#             if comment > 0 {
-#                 continue;
-#             }
-#         }
-#         if attribute.is_empty() {
-#             if text.starts_with("#[scenario(") {
-#                 attribute.push_str(line);
-#                 attribute.push('\n');
-#             }
-#         } else if text.contains(")]") {
-#             break;
-#         } else {
-#             attribute.push_str(line);
-#             attribute.push('\n');
-#         }
-#     }
-#     let index: usize = attribute
-#         .split("index = ")
-#         .nth(1)
-#         .and_then(|rest| rest.split(',').next())
-#         .and_then(|value| value.trim().parse().ok())
-#         .expect("the fence selects a scenario by index");
 #     let feature = include_str!("../tests/features/bevy_scenario.feature");
 #     let scenario = feature
 #         .split("Scenario:")
-#         .nth(index + 1)
-#         .expect("the feature declares the scenario this example binds");
+#         .find(|block| {
+#             block
+#                 .lines()
+#                 .next()
+#                 .is_some_and(|line| line.trim() == "Steps share one application across ticks")
+#         })
+#         .expect("the feature declares the published scenario");
 #     let count_after = |marker: &str| -> u32 {
 #         scenario
 #             .split(marker)
