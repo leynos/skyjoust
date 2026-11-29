@@ -191,8 +191,8 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   size constraint or tolerance in this plan: only non-ExecPlan files count
   towards the path and net-line limits, including when an ExecPlan is added or
   updated in the same change. The maintainer raised the limits from 32 paths
-  and 2,000 net added lines on 2026-11-22; the Revision 62 tree at 57 paths and
-  8,722 net added lines is within them, so the scope tolerance is not exceeded
+  and 2,000 net added lines on 2026-11-22; the Revision 63 tree at 57 paths and
+  8,730 net added lines is within them, so the scope tolerance is not exceeded
   (see the next bullet for the earlier measurements and the escalation it
   closes).
 - Scope evidence (2026-11-20, Revision 12; limits raised 2026-11-22): the
@@ -1144,8 +1144,8 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   functional defect and one test-guidance issue, which is fixed.
   - Two `assert_eq!` calls added in Revision 62 lacked custom failure
     messages; both now state the expectation.
-  - Scope remains 57 non-ExecPlan paths and 8,722 net added lines (47 paths and
-    7,866 counting only code and tests).
+  - Scope at this head: 57 non-ExecPlan paths and 8,730 net added lines (47
+    paths and 7,874 counting only code and tests).
 
 - [x] (2026-11-29) Revision 62: the Revision 61 assessment found one further
   robustness defect and one incorrect scope figure, both valid.
@@ -3924,7 +3924,8 @@ Downstream consumers need direct development dependencies on `rstest`,
 - Revision 63, 2026-11-29: the Revision 62 assessment found no further
   functional defect in the inspected evidence, only two assertions in
   `binding/literal_tests.rs` without custom diagnostics, which now carry them.
-  The scope is unchanged at 57 non-ExecPlan paths and 8,722 net added lines.
+  The scope at this head is 57 non-ExecPlan paths and 8,730 net added lines (47
+  paths and 7,874 counting only code and tests).
 - Revision 62, 2026-11-29: the Revision 61 assessment returned one robustness
   finding and one scope correction, both upheld. The attribute's closing `)]`
   was located by text search before comments were removed, so a comment
