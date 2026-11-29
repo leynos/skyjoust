@@ -350,8 +350,12 @@ fn then_frame_count_reads(
 #             }
 #         }
 #         if let Some(open) = text.find("/*") {
-#             if !text[open + 2..].contains("*/") {
-#                 comment = 1;
+#             let rest = &text[open..];
+#             comment = rest
+#                 .matches("/*")
+#                 .count()
+#                 .saturating_sub(rest.matches("*/").count());
+#             if comment > 0 {
 #                 continue;
 #             }
 #         }

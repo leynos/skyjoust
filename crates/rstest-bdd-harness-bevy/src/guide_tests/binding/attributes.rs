@@ -152,11 +152,18 @@ fn raw_string_opener(text: Text<'_>) -> Option<(usize, Text<'_>)> {
 /// than stopping at the first `*/`. A `/*` after a quote on the same line is
 /// treated as string content, which keeps `let s = "/*";` from opening one.
 fn comment_depth(text: &str, start: usize) -> usize {
-    let Some(scan_from) = text
-        .find("/*")
-        .filter(|open| text.get(..*open).is_none_or(|before| !before.contains('"')))
-    else {
-        return start.saturating_sub(text.matches("*/").count());
+    // Inside a comment every character is comment text, so the scan covers the
+    // whole line. A fresh comment opens only where `/*` is not string content.
+    let scan_from = if start > 0 {
+        0
+    } else {
+        let Some(open) = text.find("/*") else {
+            return 0;
+        };
+        if text.get(..open).is_some_and(|before| before.contains('"')) {
+            return 0;
+        }
+        open
     };
     let mut characters = text.get(scan_from..).unwrap_or_default().chars().peekable();
     let mut depth = start;

@@ -326,6 +326,7 @@ fn a_comment_cannot_shadow_the_scenario_attribute(#[case] comment: &str) {
 #[case("const TEXT: &str = r#\"\n#[given(\"a fake step\")]\n\"#;\n")]
 #[case("const _: () = (); /*\n#[given(\"a fake step\")]\n*/\n")]
 #[case("/* outer\n    /* nested */\n#[given(\"a fake step\")]\n*/\n")]
+#[case("/* outer\n\" /* inner */\n#[given(\"a fake step\")]\n*/\n")]
 fn literal_content_does_not_publish_a_pattern(#[case] literal: &str) {
     let guide = format!("{MARKER_LINE}\n```rust\n{literal}#[given(\"the real step\")]\n```\n");
     let fence = Fence::in_guide(&guide).expect("the fence is located");
