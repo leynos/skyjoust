@@ -80,7 +80,11 @@ fn a_comment_containing_the_closing_delimiter_keeps_the_attribute_open() {
         Some(2),
         "the comment's `)]` must not truncate"
     );
-    assert_eq!(fence.path().as_deref(), Some("a.feature"));
+    assert_eq!(
+        fence.path().as_deref(),
+        Some("a.feature"),
+        "the attribute must supply the path"
+    );
 }
 
 #[test]
@@ -95,6 +99,10 @@ fn a_comment_marker_inside_a_string_is_not_a_comment() {
     );
     let fence = Fence::in_guide(guide).expect("the fence is located");
 
-    assert_eq!(fence.path().as_deref(), Some("dir//file.feature"));
+    assert_eq!(
+        fence.path().as_deref(),
+        Some("dir//file.feature"),
+        "the string must keep its `//` text"
+    );
     assert_eq!(fence.index(), Some(2), "the index follows the string");
 }

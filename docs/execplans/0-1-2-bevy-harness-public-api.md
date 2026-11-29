@@ -1140,6 +1140,13 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   - Scope: 42 non-ExecPlan paths and 5,981 net added lines (32 paths and 5,097
     counting only code and tests), unchanged under the new base; no
     requirement, signature, or milestone changed.
+- [x] (2026-11-29) Revision 63: the Revision 62 assessment found no further
+  functional defect and one test-guidance issue, which is fixed.
+  - Two `assert_eq!` calls added in Revision 62 lacked custom failure
+    messages; both now state the expectation.
+  - Scope remains 57 non-ExecPlan paths and 8,722 net added lines (47 paths and
+    7,866 counting only code and tests).
+
 - [x] (2026-11-29) Revision 62: the Revision 61 assessment found one further
   robustness defect and one incorrect scope figure, both valid.
   - The attribute's closing `)]` was found by text search before comments were
@@ -3914,6 +3921,10 @@ Downstream consumers need direct development dependencies on `rstest`,
   the maintainer decision the reviewer offers. The tree measures 42
   non-ExecPlan paths and 5,861 net added lines (32 paths and 5,038 counting
   only code and tests). No requirement, signature, or milestone changed.
+- Revision 63, 2026-11-29: the Revision 62 assessment found no further
+  functional defect in the inspected evidence, only two assertions in
+  `binding/literal_tests.rs` without custom diagnostics, which now carry them.
+  The scope is unchanged at 57 non-ExecPlan paths and 8,722 net added lines.
 - Revision 62, 2026-11-29: the Revision 61 assessment returned one robustness
   finding and one scope correction, both upheld. The attribute's closing `)]`
   was located by text search before comments were removed, so a comment
