@@ -191,8 +191,8 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   size constraint or tolerance in this plan: only non-ExecPlan files count
   towards the path and net-line limits, including when an ExecPlan is added or
   updated in the same change. The maintainer raised the limits from 32 paths
-  and 2,000 net added lines on 2026-11-22; the Revision 61 tree at 56 paths and
-  8,573 net added lines is within them, so the scope tolerance is not exceeded
+  and 2,000 net added lines on 2026-11-22; the Revision 62 tree at 57 paths and
+  8,722 net added lines is within them, so the scope tolerance is not exceeded
   (see the next bullet for the earlier measurements and the escalation it
   closes).
 - Scope evidence (2026-11-20, Revision 12; limits raised 2026-11-22): the
@@ -1140,6 +1140,19 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   - Scope: 42 non-ExecPlan paths and 5,981 net added lines (32 paths and 5,097
     counting only code and tests), unchanged under the new base; no
     requirement, signature, or milestone changed.
+- [x] (2026-11-29) Revision 62: the Revision 61 assessment found one further
+  robustness defect and one incorrect scope figure, both valid.
+  - The attribute's closing `)]` was found by text search before comments were
+    removed, so a comment mentioning `)]` truncated the attribute. The closing
+    delimiter is now found by a lexical scan that skips strings and comments.
+    `strip_comments` also failed to open a string, so `//` inside a string was
+    treated as a comment; it now tracks strings. Regressions cover a comment
+    containing `)]` and a path containing `//`.
+  - The scope figure now counts 57 non-ExecPlan paths and 8,722 net added lines
+    (47 paths and 7,866 counting only code and tests), including
+    `binding/literal_tests.rs`.
+  - `cs delta refs/tmp/main` reports no issue.
+
 - [x] (2026-11-29) Revision 61: the Revision 60 assessment found one further
   defect and one fixture defect, both valid.
   - A comment inside `#[scenario(...)]` could supply `index` because the
@@ -3901,6 +3914,15 @@ Downstream consumers need direct development dependencies on `rstest`,
   the maintainer decision the reviewer offers. The tree measures 42
   non-ExecPlan paths and 5,861 net added lines (32 paths and 5,038 counting
   only code and tests). No requirement, signature, or milestone changed.
+- Revision 62, 2026-11-29: the Revision 61 assessment returned one robustness
+  finding and one scope correction, both upheld. The attribute's closing `)]`
+  was located by text search before comments were removed, so a comment
+  mentioning `)]` truncated it; the delimiter is now located by a lexical scan
+  that skips strings and comments. The sanitizer also failed to open a string,
+  so `//` inside one counted as a comment. Regressions cover both. The scope
+  figure is corrected to 57 non-ExecPlan paths and 8,722 net added lines (47
+  paths and 7,866 counting only code and tests), which includes the new
+  `binding/literal_tests.rs`.
 - Revision 61, 2026-11-29: the Revision 60 assessment returned one finding
   and one fixture defect, both upheld. A comment inside the scenario attribute
   could supply the index, because the attribute text was searched verbatim; it

@@ -48,10 +48,54 @@ pub(super) fn scenario_attribute(body: &str, quoted: bool) -> Option<String> {
         }
         let start = offset + (line.len() - text.as_str().len());
         let rest = body.get(start + "#[scenario(".len()..)?;
-        let attribute = rest.get(..rest.find(")]")?)?;
-        return Some(strip_comments(attribute));
+        let end = attribute_end(rest)?;
+        return rest.get(..end).map(strip_comments);
     }
     None
+}
+
+/// Returns the byte offset of the attribute's closing `)]`.
+///
+/// The scan skips strings and comments, so a `)]` inside either does not end
+/// the attribute early.
+fn attribute_end(text: &str) -> Option<usize> {
+    let characters: Vec<char> = text.chars().collect();
+    let mut cursor = Cursor::default();
+    let mut string = StringState::default();
+    let mut depth = 0usize;
+    while let Some(character) = cursor.get(&characters) {
+        if depth > 0 {
+            cursor = advance_comment(&characters, cursor, &mut depth);
+            continue;
+        }
+        if string.open {
+            cursor = string.advance(&characters, cursor);
+            continue;
+        }
+        match (character, cursor.ahead().get(&characters)) {
+            ('/', Some('/')) => cursor = skip_line_comment(&characters, cursor),
+            ('/', Some('*')) => {
+                depth = 1;
+                cursor = cursor.ahead().ahead();
+            }
+            ('"', _) => {
+                string.open = true;
+                cursor = cursor.ahead();
+            }
+            (')', Some(']')) => return Some(byte_offset(&characters, cursor)),
+            _ => cursor = cursor.ahead(),
+        }
+    }
+    None
+}
+
+/// The byte offset of `cursor` within the line's characters.
+fn byte_offset(characters: &[char], cursor: Cursor) -> usize {
+    characters
+        .iter()
+        .take(cursor.0)
+        .map(|character| character.len_utf8())
+        .sum()
 }
 
 /// Returns `text` with its comments removed.
@@ -77,6 +121,11 @@ fn strip_comments(text: &str) -> String {
                 ('/', Some('*')) => {
                     depth = 1;
                     cursor = cursor.ahead().ahead();
+                }
+                ('"', _) => {
+                    string.open = true;
+                    code.push(character);
+                    cursor = cursor.ahead();
                 }
                 _ => {
                     code.push(character);
