@@ -191,8 +191,8 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   size constraint or tolerance in this plan: only non-ExecPlan files count
   towards the path and net-line limits, including when an ExecPlan is added or
   updated in the same change. The maintainer raised the limits from 32 paths
-  and 2,000 net added lines on 2026-11-22; the Revision 54 tree at 54 paths and
-  8,158 net added lines is within them, so the scope tolerance is not exceeded
+  and 2,000 net added lines on 2026-11-22; the Revision 55 tree at 56 paths and
+  8,373 net added lines is within them, so the scope tolerance is not exceeded
   (see the next bullet for the earlier measurements and the escalation it
   closes).
 - Scope evidence (2026-11-20, Revision 12; limits raised 2026-11-22): the
@@ -1140,6 +1140,24 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   - Scope: 42 non-ExecPlan paths and 5,981 net added lines (32 paths and 5,097
     counting only code and tests), unchanged under the new base; no
     requirement, signature, or milestone changed.
+- [x] (2026-11-29) Revision 55: the Revision 54 assessment found two further
+  guide-binding defects, both valid.
+  - An attribute-shaped line inside a Rust raw string was published as a step.
+    The body scan now tracks raw strings and block comments, and skips their
+    lines; a boundary check keeps an identifier ending in `r` before a string
+    literal from opening a raw string. The regression pairs a fake attribute in
+    a string with a mismatched real one.
+  - `path` and `index` were read from the first matching text in the body, so a
+    `// index = 1,` comment could shadow the attribute. Both now read inside
+    `#[scenario(...)]`, in the binding and in the users' guide's hidden driver.
+    A conflicting-comment regression covers the binding.
+  - Whitaker's 400-line limit split the body scanner into
+    `guide_tests/binding/attributes.rs` (a small literal-tracking state
+    machine), the fence record into `binding/fence.rs`, and left `binding.rs`
+    at 350 lines.
+  - Scope: 56 non-ExecPlan paths and 8,373 net added lines (46 paths and 7,512
+    counting only code and tests). `cs delta refs/tmp/main` reports no issue.
+
 - [x] (2026-11-29) Revision 54: the Revision 53 assessment found three
   defects in the guide checks, two behavioural and one a lost regression.
   - CRLF: `FenceParser::parse` split on `\n` and left `\r`, which the marker
@@ -3793,6 +3811,16 @@ Downstream consumers need direct development dependencies on `rstest`,
   the maintainer decision the reviewer offers. The tree measures 42
   non-ExecPlan paths and 5,861 net added lines (32 paths and 5,038 counting
   only code and tests). No requirement, signature, or milestone changed.
+- Revision 55, 2026-11-29: the Revision 54 assessment returned two findings,
+  both upheld. The published-step scan treated every attribute-shaped line as
+  code, so `#[given(...)]` inside a Rust raw string could satisfy the binding
+  check; the scan now tracks raw strings and block comments. `path` and `index`
+  also took the first matching text, letting a `// index = 1,` comment shadow
+  the attribute; both are now read inside `#[scenario(...)]`, in the binding
+  and in the guide's hidden driver. The body scanner moved into
+  `binding/attributes.rs` with `binding/fence.rs` holding the fence record. The
+  tree measures 56 non-ExecPlan paths and 8,373 net added lines (46 paths and
+  7,512 counting only code and tests).
 - Revision 54, 2026-11-29: the Revision 53 assessment returned three findings,
   all upheld. Splitting on `\n` left `\r` in every line, so a CRLF checkout
   failed the marker and closer rules; the terminator is now stripped before

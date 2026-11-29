@@ -326,7 +326,11 @@ fn then_frame_count_reads(
 #         .split("<!-- tested-example: bevy-harness-scenario -->")
 #         .nth(1)
 #         .expect("the guide carries the scenario fence");
-#     let index: usize = fence
+#     let attribute = fence
+#         .split("#[scenario(")
+#         .nth(1)
+#         .expect("the fence carries a scenario attribute");
+#     let index: usize = attribute
 #         .split("index = ")
 #         .nth(1)
 #         .and_then(|rest| rest.split(',').next())
