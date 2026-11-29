@@ -32,7 +32,7 @@ impl<'a> Text<'a> {
 ///
 /// Both `path` and `index` are read from inside the attribute, so a comment
 /// mentioning either name cannot shadow the real value.
-pub(super) fn scenario_attribute(body: &str, quoted: bool) -> Option<&str> {
+pub(super) fn scenario_attribute(body: &str, quoted: bool) -> Option<String> {
     let mut literals = Literals::default();
     let mut offset = 0;
     for raw in body.split_inclusive('\n') {
@@ -48,9 +48,55 @@ pub(super) fn scenario_attribute(body: &str, quoted: bool) -> Option<&str> {
         }
         let start = offset + (line.len() - text.as_str().len());
         let rest = body.get(start + "#[scenario(".len()..)?;
-        return rest.get(..rest.find(")]")?);
+        let attribute = rest.get(..rest.find(")]")?)?;
+        return Some(strip_comments(attribute));
     }
     None
+}
+
+/// Returns `text` with its comments removed.
+///
+/// A comment inside a `#[scenario(...)]` attribute must not supply a value, so
+/// arguments are searched in the attribute's code only. String literals are
+/// kept, and a `//` runs to the end of its line.
+fn strip_comments(text: &str) -> String {
+    let characters: Vec<char> = text.chars().collect();
+    let mut cursor = Cursor::default();
+    let mut string = StringState::default();
+    let mut depth = 0usize;
+    let mut code = String::new();
+    while let Some(character) = cursor.get(&characters) {
+        if depth > 0 {
+            cursor = advance_comment(&characters, cursor, &mut depth);
+        } else if string.open {
+            cursor = string.advance(&characters, cursor);
+            code.push(character);
+        } else {
+            match (character, cursor.ahead().get(&characters)) {
+                ('/', Some('/')) => cursor = skip_line_comment(&characters, cursor),
+                ('/', Some('*')) => {
+                    depth = 1;
+                    cursor = cursor.ahead().ahead();
+                }
+                _ => {
+                    code.push(character);
+                    cursor = cursor.ahead();
+                }
+            }
+        }
+    }
+    code
+}
+
+/// Skips a `//` comment, keeping its line ending.
+fn skip_line_comment(characters: &[char], mut position: Cursor) -> Cursor {
+    while let Some(character) = position.get(characters) {
+        position = position.ahead();
+        if character == '\n' {
+            break;
+        }
+    }
+    position
 }
 
 /// Returns the step patterns `fence` publishes, in body order.

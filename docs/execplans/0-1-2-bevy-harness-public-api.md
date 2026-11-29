@@ -191,8 +191,8 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   size constraint or tolerance in this plan: only non-ExecPlan files count
   towards the path and net-line limits, including when an ExecPlan is added or
   updated in the same change. The maintainer raised the limits from 32 paths
-  and 2,000 net added lines on 2026-11-22; the Revision 60 tree at 56 paths and
-  8,550 net added lines is within them, so the scope tolerance is not exceeded
+  and 2,000 net added lines on 2026-11-22; the Revision 61 tree at 56 paths and
+  8,573 net added lines is within them, so the scope tolerance is not exceeded
   (see the next bullet for the earlier measurements and the escalation it
   closes).
 - Scope evidence (2026-11-20, Revision 12; limits raised 2026-11-22): the
@@ -1140,6 +1140,21 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   - Scope: 42 non-ExecPlan paths and 5,981 net added lines (32 paths and 5,097
     counting only code and tests), unchanged under the new base; no
     requirement, signature, or milestone changed.
+- [x] (2026-11-29) Revision 61: the Revision 60 assessment found one further
+  defect and one fixture defect, both valid.
+  - A comment inside `#[scenario(...)]` could supply `index` because the
+    attribute text was searched verbatim. `scenario_attribute` now returns the
+    attribute with comments removed, so both `path` and `index` read code only;
+    `path` returns an owned value because the sanitized text is new. A
+    conflicting-comment regression covers it.
+  - The multiline-string fixture embedded unescaped quotes inside the simulated
+    string, so it did not represent the reported case; it now holds a quote-free
+    opener with conflicting indices.
+  - Whitaker's 400-line limit moved the two literal regressions into
+    `binding/literal_tests.rs`, leaving `binding.rs` at 364.
+  - Scope: 56 non-ExecPlan paths and 8,573 net added lines (46 paths and 7,717
+    counting only code and tests). `cs delta refs/tmp/main` reports no issue.
+
 - [x] (2026-11-29) Revision 60: the Revision 59 assessment found one further
   lexical defect, which was valid.
   - An ordinary Rust string spanning lines was not tracked because the string
@@ -3886,6 +3901,15 @@ Downstream consumers need direct development dependencies on `rstest`,
   the maintainer decision the reviewer offers. The tree measures 42
   non-ExecPlan paths and 5,861 net added lines (32 paths and 5,038 counting
   only code and tests). No requirement, signature, or milestone changed.
+- Revision 61, 2026-11-29: the Revision 60 assessment returned one finding
+  and one fixture defect, both upheld. A comment inside the scenario attribute
+  could supply the index, because the attribute text was searched verbatim; it
+  is now sanitized by the same lexer before `path` and `index` are read. The
+  multiline-string fixture also embedded quotes inside the simulated string,
+  which no longer represented the case; it now uses a quote-free opener. The
+  literal regressions moved to `binding/literal_tests.rs` to stay inside the
+  400-line limit. The tree measures 56 non-ExecPlan paths and 8,573 net added
+  lines (46 paths and 7,717 counting only code and tests).
 - Revision 60, 2026-11-29: the Revision 59 assessment returned one finding,
   upheld: the attribute scanner created its string state per line, so an
   ordinary string spanning lines did not hide a scenario opener inside it. The

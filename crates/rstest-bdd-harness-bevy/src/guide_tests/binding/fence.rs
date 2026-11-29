@@ -50,8 +50,9 @@ impl<'a> Fence<'a> {
     }
 
     /// Returns the feature path the fence binds.
-    pub(super) fn path(&self) -> Option<&'a str> {
-        quoted_after(scenario_attribute(self.body, self.quoted)?, PATH_PREFIX)
+    pub(super) fn path(&self) -> Option<String> {
+        let attribute = scenario_attribute(self.body, self.quoted)?;
+        quoted_after(&attribute, PATH_PREFIX).map(str::to_owned)
     }
 
     /// Returns the zero-based scenario index the fence selects.

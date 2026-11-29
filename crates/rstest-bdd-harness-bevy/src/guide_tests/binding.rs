@@ -16,6 +16,9 @@ use rstest::rstest;
 mod attributes;
 #[path = "binding/fence.rs"]
 mod fence;
+#[cfg(test)]
+#[path = "binding/literal_tests.rs"]
+mod literal_tests;
 #[path = "binding/matching.rs"]
 mod matching;
 
@@ -44,7 +47,7 @@ const KEYWORDS: [(&str, Keyword); 3] = [
 fn every_published_pattern_binds_a_step_of_the_selected_scenario() {
     let fence = Fence::in_guide(super::GUIDE).expect("the guide carries the scenario fence");
     assert_eq!(
-        fence.path(),
+        fence.path().as_deref(),
         Some("tests/features/bevy_scenario.feature"),
         "the fence must bind the feature this crate ships"
     );
@@ -177,7 +180,7 @@ fn a_contained_fence_measures_from_its_container(#[case] block: &str) {
     let fence = Fence::in_guide(&guide).unwrap_or_else(|| panic!("{block:?} must be located"));
 
     assert_eq!(
-        fence.path(),
+        fence.path().as_deref(),
         Some("a.feature"),
         "the path must be read from {block:?}"
     );
@@ -235,7 +238,7 @@ fn a_marker_shaped_line_inside_a_fence_is_literal() {
     let fence = Fence::in_guide(guide).expect("the real fence is located");
 
     assert_eq!(
-        fence.path(),
+        fence.path().as_deref(),
         Some("right.feature"),
         "the literal marker must not be selected"
     );
@@ -253,7 +256,7 @@ fn the_info_string_cannot_supply_the_attributes() {
     let fence = Fence::in_guide(guide).expect("the fence is located");
 
     assert_eq!(
-        fence.path(),
+        fence.path().as_deref(),
         Some("tests/features/right.feature"),
         "the attribute must supply the path, not the info string"
     );
@@ -308,7 +311,7 @@ fn the_locator_accepts_every_fence_form(
     if found {
         let fence = located.expect("the fence was located");
         assert_eq!(
-            fence.path(),
+            fence.path().as_deref(),
             Some("a.feature"),
             "the body must carry the path"
         );
@@ -330,7 +333,7 @@ fn a_comment_cannot_shadow_the_scenario_attribute(#[case] comment: &str) {
         "the comment {comment:?} must not be selected"
     );
     assert_eq!(
-        fence.path(),
+        fence.path().as_deref(),
         Some("a.feature"),
         "the real attribute must supply the path, not {comment:?}"
     );
@@ -357,32 +360,5 @@ fn literal_content_does_not_publish_a_pattern(#[case] literal: &str) {
         patterns.first().map(|pattern| pattern.text),
         Some("the real step"),
         "the literal content must be ignored"
-    );
-}
-
-#[test]
-fn a_multiline_string_cannot_supply_the_scenario_index() {
-    // The fake opener sits inside a string that continues onto the next line,
-    // so it must not be selected; the real attribute supplies both values.
-    let guide = concat!(
-        "<!-- tested-example: bevy-harness-scenario -->\n",
-        "```rust\n",
-        "const _: &str = \"\n",
-        "#[scenario(path = \"wrong.feature\", index = 1,\n",
-        "\";\n",
-        "#[scenario(path = \"a.feature\", index = 2)]\n",
-        "```\n",
-    );
-    let fence = Fence::in_guide(guide).expect("the fence is located");
-
-    assert_eq!(
-        fence.index(),
-        Some(2),
-        "the string must not supply the index"
-    );
-    assert_eq!(
-        fence.path(),
-        Some("a.feature"),
-        "the attribute supplies the path"
     );
 }
