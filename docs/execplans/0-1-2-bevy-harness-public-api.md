@@ -191,8 +191,8 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   size constraint or tolerance in this plan: only non-ExecPlan files count
   towards the path and net-line limits, including when an ExecPlan is added or
   updated in the same change. The maintainer raised the limits from 32 paths
-  and 2,000 net added lines on 2026-11-22; the Revision 59 tree at 56 paths and
-  8,482 net added lines is within them, so the scope tolerance is not exceeded
+  and 2,000 net added lines on 2026-11-22; the Revision 60 tree at 56 paths and
+  8,550 net added lines is within them, so the scope tolerance is not exceeded
   (see the next bullet for the earlier measurements and the escalation it
   closes).
 - Scope evidence (2026-11-20, Revision 12; limits raised 2026-11-22): the
@@ -1140,6 +1140,19 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   - Scope: 42 non-ExecPlan paths and 5,981 net added lines (32 paths and 5,097
     counting only code and tests), unchanged under the new base; no
     requirement, signature, or milestone changed.
+- [x] (2026-11-29) Revision 60: the Revision 59 assessment found one further
+  lexical defect, which was valid.
+  - An ordinary Rust string spanning lines was not tracked because the string
+    state was reset per line in the attribute scanner. The state now lives on
+    the scanner and persists, so a false scenario opener inside a multiline
+    string is skipped. A conflicting-index regression fails against `a3ba925`
+    and passes afterwards.
+  - A line that opens and closes a string stays code (only a literal still open
+    at the end hides what follows), and the complexity refactor keeps
+    `attributes.rs` at 10.00.
+  - Scope: 56 non-ExecPlan paths and 8,550 net added lines (46 paths and 7,694
+    counting only code and tests). `cs delta refs/tmp/main` reports no issue.
+
 - [x] (2026-11-29) Revision 59: the Revision 58 assessment found two further
   lexical gaps, both valid, and they prompted removing the fragile parsing
   rather than patching it again.
@@ -3873,6 +3886,13 @@ Downstream consumers need direct development dependencies on `rstest`,
   the maintainer decision the reviewer offers. The tree measures 42
   non-ExecPlan paths and 5,861 net added lines (32 paths and 5,038 counting
   only code and tests). No requirement, signature, or milestone changed.
+- Revision 60, 2026-11-29: the Revision 59 assessment returned one finding,
+  upheld: the attribute scanner created its string state per line, so an
+  ordinary string spanning lines did not hide a scenario opener inside it. The
+  state now persists across lines, and a line that opens and closes a string
+  remains code. The scanner was also split into small steps to stay inside
+  CodeScene's complexity threshold. The tree measures 56 non-ExecPlan paths and
+  8,550 net added lines (46 paths and 7,694 counting only code and tests).
 - Revision 59, 2026-11-29: the Revision 58 assessment returned two findings,
   both upheld. The guide driver's hand-rolled attribute scan missed zero-hash
   raw strings, and the binding's quote guard misread a comment after a

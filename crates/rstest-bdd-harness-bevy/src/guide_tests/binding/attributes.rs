@@ -82,6 +82,11 @@ struct Literals {
     ///
     /// Rust block comments nest, so `/* /* */` leaves one comment open.
     comment_depth: usize,
+    /// The ordinary string state, carried across lines.
+    ///
+    /// Rust strings may span lines, so a literal opened on one line keeps the
+    /// following lines literal until its closing quote.
+    string: StringState,
 }
 
 impl Literals {
@@ -96,48 +101,70 @@ impl Literals {
     ///
     /// A line can hold code before a comment (`let x = 1; /*`), a completed
     /// string before one (`let s = "x"; /*`), or a character literal such as
-    /// `'"'`, so the scan tracks normal strings, character literals, raw
-    /// strings, and nested block comments together.
+    /// `'"'`, so the scan tracks strings, character literals, raw strings, and
+    /// nested block comments together.
     fn scan(&mut self, line: &str) -> bool {
         let characters: Vec<char> = line.chars().collect();
         let mut cursor = Cursor::default();
-        let mut literal = self.raw_hashes.is_some() || self.comment_depth > 0;
-        let mut string = StringState::default();
-        while let Some(character) = cursor.get(&characters) {
-            if let Some(hashes) = self.raw_hashes {
-                cursor = advance_raw(&characters, cursor, hashes, &mut self.raw_hashes);
+        let entered = self.in_literal();
+        while cursor.get(&characters).is_some() {
+            if let Some(next) = self.advance_literal(&characters, cursor) {
+                cursor = next;
                 continue;
             }
-            if self.comment_depth > 0 {
-                cursor = advance_comment(&characters, cursor, &mut self.comment_depth);
-                continue;
-            }
-            if string.open {
-                cursor = string.advance(&characters, cursor);
-                continue;
-            }
-            cursor = match (character, cursor.ahead().get(&characters)) {
-                ('/', Some('/')) => break,
-                ('/', Some('*')) => {
-                    self.comment_depth = 1;
-                    literal = true;
-                    cursor.ahead().ahead()
-                }
-                ('"', _) => {
-                    string.open = true;
-                    cursor.ahead()
-                }
-                ('\'', _) => skip_char_literal(&characters, cursor),
-                ('r', _) if opens_raw(&characters, cursor) => {
-                    let hashes = raw_hashes(&characters, cursor);
-                    self.raw_hashes = Some(hashes);
-                    literal = true;
-                    cursor.ahead_by(hashes + 2)
-                }
-                _ => cursor.ahead(),
+            let Some(next) = self.code_step(&characters, cursor) else {
+                break;
             };
+            cursor = next;
         }
-        literal
+        // A string that opens and closes on the line leaves it as code; only a
+        // literal still open at the end hides what follows.
+        entered || self.in_literal()
+    }
+
+    /// Whether any string, raw string, or comment is open.
+    fn in_literal(&self) -> bool {
+        self.raw_hashes.is_some() || self.comment_depth > 0 || self.string.open
+    }
+
+    /// Advances while a literal is open, if one is.
+    fn advance_literal(&mut self, characters: &[char], cursor: Cursor) -> Option<Cursor> {
+        if let Some(hashes) = self.raw_hashes {
+            return Some(advance_raw(
+                characters,
+                cursor,
+                hashes,
+                &mut self.raw_hashes,
+            ));
+        }
+        if self.comment_depth > 0 {
+            return Some(advance_comment(characters, cursor, &mut self.comment_depth));
+        }
+        let open = self.string.open;
+        open.then(|| self.string.advance(characters, cursor))
+    }
+
+    /// Advances one character of code, or returns `None` at a line comment.
+    fn code_step(&mut self, characters: &[char], cursor: Cursor) -> Option<Cursor> {
+        let character = cursor.get(characters)?;
+        match (character, cursor.ahead().get(characters)) {
+            ('/', Some('/')) => None,
+            ('/', Some('*')) => {
+                self.comment_depth = 1;
+                Some(cursor.ahead().ahead())
+            }
+            ('"', _) => {
+                self.string.open = true;
+                Some(cursor.ahead())
+            }
+            ('\'', _) => Some(skip_char_literal(characters, cursor)),
+            ('r', _) if opens_raw(characters, cursor) => {
+                let hashes = raw_hashes(characters, cursor);
+                self.raw_hashes = Some(hashes);
+                Some(cursor.ahead_by(hashes + 2))
+            }
+            _ => Some(cursor.ahead()),
+        }
     }
 }
 

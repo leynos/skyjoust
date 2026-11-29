@@ -359,3 +359,30 @@ fn literal_content_does_not_publish_a_pattern(#[case] literal: &str) {
         "the literal content must be ignored"
     );
 }
+
+#[test]
+fn a_multiline_string_cannot_supply_the_scenario_index() {
+    // The fake opener sits inside a string that continues onto the next line,
+    // so it must not be selected; the real attribute supplies both values.
+    let guide = concat!(
+        "<!-- tested-example: bevy-harness-scenario -->\n",
+        "```rust\n",
+        "const _: &str = \"\n",
+        "#[scenario(path = \"wrong.feature\", index = 1,\n",
+        "\";\n",
+        "#[scenario(path = \"a.feature\", index = 2)]\n",
+        "```\n",
+    );
+    let fence = Fence::in_guide(guide).expect("the fence is located");
+
+    assert_eq!(
+        fence.index(),
+        Some(2),
+        "the string must not supply the index"
+    );
+    assert_eq!(
+        fence.path(),
+        Some("a.feature"),
+        "the attribute supplies the path"
+    );
+}
