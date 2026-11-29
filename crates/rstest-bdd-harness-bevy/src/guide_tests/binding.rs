@@ -301,49 +301,43 @@ fn the_locator_accepts_every_fence_form(
     }
 }
 
-#[test]
-fn an_attribute_inside_a_rust_string_is_not_published() {
-    // The real `#[given]` differs from the string content; only the real one
-    // may be published, or a drifted pattern could hide behind the string.
-    let guide = concat!(
-        "<!-- tested-example: bevy-harness-scenario -->\n",
-        "```rust\n",
-        "const TEXT: &str = r#\"\n",
-        "#[given(\"a fake step\")]\n",
-        "\"#;\n",
-        "#[given(\"the real step\")]\n",
-        "```\n",
+#[rstest]
+#[case("// index = 1, path = \"wrong.feature\"\n")]
+#[case("// #[scenario(path = \"wrong.feature\", index = 1)]\n")]
+fn a_comment_cannot_shadow_the_scenario_attribute(#[case] comment: &str) {
+    let guide = format!(
+        "{MARKER_LINE}\n```rust\n{comment}#[scenario(path = \"a.feature\", index = 2)]\n```\n"
     );
-    let fence = Fence::in_guide(guide).expect("the fence is located");
+    let fence = Fence::in_guide(&guide).expect("the fence is located");
+
+    assert_eq!(
+        fence.index(),
+        Some(2),
+        "the comment {comment:?} must not be selected"
+    );
+    assert_eq!(
+        fence.path(),
+        Some("a.feature"),
+        "the real attribute must supply the path, not {comment:?}"
+    );
+}
+
+#[rstest]
+#[case("const TEXT: &str = r#\"\n#[given(\"a fake step\")]\n\"#;\n")]
+#[case("const _: () = (); /*\n#[given(\"a fake step\")]\n*/\n")]
+fn literal_content_does_not_publish_a_pattern(#[case] literal: &str) {
+    let guide = format!("{MARKER_LINE}\n```rust\n{literal}#[given(\"the real step\")]\n```\n");
+    let fence = Fence::in_guide(&guide).expect("the fence is located");
     let patterns = published_patterns(&fence);
 
     assert_eq!(
         patterns.len(),
         1,
-        "only the real attribute may be published, got {patterns:?}"
+        "only the real attribute may be published for {literal:?}, got {patterns:?}"
     );
     assert_eq!(
         patterns.first().map(|pattern| pattern.text),
         Some("the real step"),
-        "the string must be ignored"
-    );
-}
-
-#[test]
-fn a_comment_cannot_shadow_the_scenario_index() {
-    let guide = concat!(
-        "<!-- tested-example: bevy-harness-scenario -->\n",
-        "```rust\n",
-        "// index = 1, path = \"wrong.feature\"\n",
-        "#[scenario(path = \"a.feature\", index = 2)]\n",
-        "```\n",
-    );
-    let fence = Fence::in_guide(guide).expect("the fence is located");
-
-    assert_eq!(fence.index(), Some(2), "the attribute supplies the index");
-    assert_eq!(
-        fence.path(),
-        Some("a.feature"),
-        "the attribute supplies the path"
+        "the literal content must be ignored"
     );
 }

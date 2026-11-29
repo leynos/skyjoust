@@ -51,12 +51,12 @@ impl<'a> Fence<'a> {
 
     /// Returns the feature path the fence binds.
     pub(super) fn path(&self) -> Option<&'a str> {
-        quoted_after(scenario_attribute(self.body)?, PATH_PREFIX)
+        quoted_after(scenario_attribute(self.body, self.quoted)?, PATH_PREFIX)
     }
 
     /// Returns the zero-based scenario index the fence selects.
     pub(super) fn index(&self) -> Option<usize> {
-        let attribute = scenario_attribute(self.body)?;
+        let attribute = scenario_attribute(self.body, self.quoted)?;
         let start = attribute.find(INDEX_PREFIX)? + INDEX_PREFIX.len();
         let digits: String = attribute
             .get(start..)?

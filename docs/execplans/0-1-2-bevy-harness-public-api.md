@@ -191,8 +191,8 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   size constraint or tolerance in this plan: only non-ExecPlan files count
   towards the path and net-line limits, including when an ExecPlan is added or
   updated in the same change. The maintainer raised the limits from 32 paths
-  and 2,000 net added lines on 2026-11-22; the Revision 55 tree at 56 paths and
-  8,373 net added lines is within them, so the scope tolerance is not exceeded
+  and 2,000 net added lines on 2026-11-22; the Revision 56 tree at 56 paths and
+  8,386 net added lines is within them, so the scope tolerance is not exceeded
   (see the next bullet for the earlier measurements and the escalation it
   closes).
 - Scope evidence (2026-11-20, Revision 12; limits raised 2026-11-22): the
@@ -1140,6 +1140,23 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   - Scope: 42 non-ExecPlan paths and 5,981 net added lines (32 paths and 5,097
     counting only code and tests), unchanged under the new base; no
     requirement, signature, or milestone changed.
+- [x] (2026-11-29) Revision 56: the Revision 55 assessment found two further
+  guide-binding defects, both valid.
+  - A commented-out `#[scenario(...)]` could be selected because the search
+    took the first textual match. `scenario_attribute` now scans code lines
+    (skipping strings and comments) and requires the attribute to start its
+    line; the guide's hidden driver does the same. A parameterized regression
+    covers both a plain comment and a commented attribute.
+  - A block comment beginning after code, as in `const _: () = (); /*`, was not
+    tracked. The scanner now detects `/*` anywhere on a code line and skips the
+    commented lines. A parameterized regression pairs a raw string and a
+    trailing block comment, each with a mismatched real attribute.
+  - CodeScene's duplication and string-heavy findings were cleared by merging
+    the four tests into two parameterized ones and by giving the attribute
+    scanner a small `Text` line type with state-specific helpers.
+  - Scope: 56 non-ExecPlan paths and 8,386 net added lines (46 paths and 7,523
+    counting only code and tests). `cs delta refs/tmp/main` reports no issue.
+
 - [x] (2026-11-29) Revision 55: the Revision 54 assessment found two further
   guide-binding defects, both valid.
   - An attribute-shaped line inside a Rust raw string was published as a step.
@@ -3811,6 +3828,16 @@ Downstream consumers need direct development dependencies on `rstest`,
   the maintainer decision the reviewer offers. The tree measures 42
   non-ExecPlan paths and 5,861 net added lines (32 paths and 5,038 counting
   only code and tests). No requirement, signature, or milestone changed.
+- Revision 56, 2026-11-29: the Revision 55 assessment returned two findings,
+  both upheld. A commented-out `#[scenario(...)]` was selected because the
+  attribute was found by text search; the search now walks code lines and
+  requires the attribute to start its line, in the binding and in the guide's
+  hidden driver. A block comment beginning after code was not tracked, so a
+  commented attribute was published; the scanner now detects `/*` anywhere on a
+  code line. The four new tests were merged into two parameterized tests, and
+  the attribute scanner gained a `Text` line type to clear CodeScene's
+  string-heavy finding. The tree measures 56 non-ExecPlan paths and 8,386 net
+  added lines (46 paths and 7,523 counting only code and tests).
 - Revision 55, 2026-11-29: the Revision 54 assessment returned two findings,
   both upheld. The published-step scan treated every attribute-shaped line as
   code, so `#[given(...)]` inside a Rust raw string could satisfy the binding

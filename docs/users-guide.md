@@ -327,9 +327,11 @@ fn then_frame_count_reads(
 #         .nth(1)
 #         .expect("the guide carries the scenario fence");
 #     let attribute = fence
-#         .split("#[scenario(")
-#         .nth(1)
-#         .expect("the fence carries a scenario attribute");
+#         .lines()
+#         .skip_while(|line| !line.trim_start().starts_with("#[scenario("))
+#         .take_while(|line| !line.contains(")]"))
+#         .collect::<Vec<_>>()
+#         .join("\n");
 #     let index: usize = attribute
 #         .split("index = ")
 #         .nth(1)

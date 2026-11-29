@@ -9,24 +9,48 @@
 use super::{ATTRIBUTES, Fence, Pattern};
 
 /// Strips the block-quote prefixes a quoted body line carries.
-fn strip_quote_prefixes(line: &str) -> &str {
-    let mut rest = line;
+fn strip_quote_prefixes(line: Text<'_>) -> Text<'_> {
+    let mut rest = line.as_str();
     loop {
         let trimmed = rest.trim_start_matches(' ');
         let Some(after) = trimmed.strip_prefix('>') else {
-            return trimmed;
+            return Text(trimmed);
         };
         rest = after.strip_prefix([' ', '\t']).unwrap_or(after);
     }
+}
+
+/// One body line, already stripped of its container prefixes.
+#[derive(Clone, Copy)]
+struct Text<'a>(&'a str);
+
+impl<'a> Text<'a> {
+    fn as_str(self) -> &'a str { self.0 }
 }
 
 /// Returns the text after the `#[scenario(` attribute's opening.
 ///
 /// Both `path` and `index` are read from inside the attribute, so a comment
 /// mentioning either name cannot shadow the real value.
-pub(super) fn scenario_attribute(body: &str) -> Option<&str> {
-    let start = body.find("#[scenario(")? + "#[scenario(".len();
-    body.get(start..)
+pub(super) fn scenario_attribute(body: &str, quoted: bool) -> Option<&str> {
+    let mut literals = Literals::default();
+    let mut offset = 0;
+    for raw in body.split_inclusive('\n') {
+        let line = raw.strip_suffix('\n').unwrap_or(raw);
+        let text = if quoted {
+            strip_quote_prefixes(Text(line))
+        } else {
+            Text(line.trim_start())
+        };
+        if literals.skips(text) || !text.as_str().starts_with("#[scenario(") {
+            offset += raw.len();
+            continue;
+        }
+        let start = offset + (line.len() - text.as_str().len());
+        let rest = body.get(start + "#[scenario(".len()..)?;
+        return rest.get(..rest.find(")]")?);
+    }
+    None
 }
 
 /// Returns the step patterns `fence` publishes, in body order.
@@ -34,7 +58,11 @@ pub(super) fn published_patterns<'a>(fence: &Fence<'a>) -> Vec<Pattern<'a>> {
     let mut literals = Literals::default();
     let mut patterns = Vec::new();
     for line in fence.body.lines() {
-        let text = normalized(line, fence.quoted);
+        let text = if fence.quoted {
+            strip_quote_prefixes(Text(line))
+        } else {
+            Text(line.trim_start())
+        };
         if literals.skips(text) {
             continue;
         }
@@ -43,15 +71,6 @@ pub(super) fn published_patterns<'a>(fence: &Fence<'a>) -> Vec<Pattern<'a>> {
         }
     }
     patterns
-}
-
-/// The body line with any container prefix removed.
-fn normalized(line: &str, quoted: bool) -> &str {
-    if quoted {
-        strip_quote_prefixes(line)
-    } else {
-        line.trim_start()
-    }
 }
 
 /// Tracks whether the scan is inside a raw string or a block comment.
@@ -65,18 +84,16 @@ struct Literals {
 
 impl Literals {
     /// Updates the literal state and reports whether `text` is literal.
-    fn skips(&mut self, text: &str) -> bool {
-        if let Some(hashes) = self.raw_hashes {
-            return self.advance_raw(text, hashes);
+    fn skips(&mut self, text: Text<'_>) -> bool {
+        match (self.raw_hashes, self.block_comment) {
+            (Some(hashes), _) => self.close_raw(text, hashes),
+            (None, true) => self.close_comment(text),
+            (None, false) => self.opens_literal(text),
         }
-        if self.block_comment {
-            return self.advance_comment(text);
-        }
-        self.opens_literal(text)
     }
 
     /// Advances an open raw string, reporting that the line is literal.
-    fn advance_raw(&mut self, text: &str, hashes: usize) -> bool {
+    fn close_raw(&mut self, text: Text<'_>, hashes: usize) -> bool {
         if closes_raw_string(text, hashes) {
             self.raw_hashes = None;
         }
@@ -84,25 +101,28 @@ impl Literals {
     }
 
     /// Advances an open block comment, reporting that the line is literal.
-    fn advance_comment(&mut self, text: &str) -> bool {
-        if text.contains("*/") {
+    fn close_comment(&mut self, text: Text<'_>) -> bool {
+        if text.as_str().contains("*/") {
             self.block_comment = false;
         }
         true
     }
 
     /// Opens a literal when `text` starts one, reporting that it did.
-    fn opens_literal(&mut self, text: &str) -> bool {
+    fn opens_literal(&mut self, text: Text<'_>) -> bool {
         if let Some((hashes, rest)) = raw_string_opener(text) {
             if !closes_raw_string(rest, hashes) {
                 self.raw_hashes = Some(hashes);
             }
             return true;
         }
-        if let Some(rest) = text.strip_prefix("/*") {
-            if !rest.contains("*/") {
-                self.block_comment = true;
-            }
+        let opens_comment = text
+            .as_str()
+            .find("/*")
+            .and_then(|open| text.as_str().get(open + 2..))
+            .is_some_and(|rest| !rest.contains("*/"));
+        if opens_comment {
+            self.block_comment = true;
             return true;
         }
         false
@@ -110,10 +130,13 @@ impl Literals {
 }
 
 /// Returns the hash count and remaining text when `text` opens a raw string.
-fn raw_string_opener(text: &str) -> Option<(usize, &str)> {
-    let bytes = text.as_bytes();
+fn raw_string_opener(text: Text<'_>) -> Option<(usize, Text<'_>)> {
+    let bytes = text.as_str().as_bytes();
     for (index, byte) in bytes.iter().enumerate() {
-        if *byte != b'r' || continues_identifier(bytes, index) {
+        let continues_identifier = bytes
+            .get(index.wrapping_sub(1))
+            .is_some_and(|previous| previous.is_ascii_alphanumeric() || *previous == b'_');
+        if *byte != b'r' || continues_identifier {
             continue;
         }
         let mut cursor = index + 1;
@@ -121,31 +144,25 @@ fn raw_string_opener(text: &str) -> Option<(usize, &str)> {
             cursor += 1;
         }
         if bytes.get(cursor) == Some(&b'"') {
-            return Some((cursor - index - 1, text.get(cursor + 1..)?));
+            return Some((cursor - index - 1, Text(text.as_str().get(cursor + 1..)?)));
         }
     }
     None
 }
 
-/// Whether the byte at `index` continues an identifier.
-fn continues_identifier(bytes: &[u8], index: usize) -> bool {
-    bytes
-        .get(index.wrapping_sub(1))
-        .is_some_and(|previous| previous.is_ascii_alphanumeric() || *previous == b'_')
-}
-
 /// Whether `text` closes a raw string opened with `hashes` hashes.
-fn closes_raw_string(text: &str, hashes: usize) -> bool {
-    text.contains(&format!("\"{}", "#".repeat(hashes)))
+fn closes_raw_string(text: Text<'_>, hashes: usize) -> bool {
+    text.as_str().contains(&format!("\"{}", "#".repeat(hashes)))
 }
 
 /// Returns the step attribute `line` declares, if it declares one.
-fn published(line: &str, quoted: bool) -> Option<Pattern<'_>> {
-    let trimmed = if quoted {
+fn published(line: Text<'_>, quoted: bool) -> Option<Pattern<'_>> {
+    let normalized = if quoted {
         strip_quote_prefixes(line)
     } else {
-        line.trim_start()
+        Text(line.as_str().trim_start())
     };
+    let trimmed = normalized.as_str();
     ATTRIBUTES.iter().find_map(|(prefix, keyword)| {
         trimmed
             .strip_prefix(prefix)?
