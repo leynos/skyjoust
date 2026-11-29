@@ -191,8 +191,8 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   size constraint or tolerance in this plan: only non-ExecPlan files count
   towards the path and net-line limits, including when an ExecPlan is added or
   updated in the same change. The maintainer raised the limits from 32 paths
-  and 2,000 net added lines on 2026-11-22; the Revision 53 tree at 52 paths and
-  8,051 net added lines is within them, so the scope tolerance is not exceeded
+  and 2,000 net added lines on 2026-11-22; the Revision 54 tree at 54 paths and
+  8,158 net added lines is within them, so the scope tolerance is not exceeded
   (see the next bullet for the earlier measurements and the escalation it
   closes).
 - Scope evidence (2026-11-20, Revision 12; limits raised 2026-11-22): the
@@ -1140,6 +1140,27 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   - Scope: 42 non-ExecPlan paths and 5,981 net added lines (32 paths and 5,097
     counting only code and tests), unchanged under the new base; no
     requirement, signature, or milestone changed.
+- [x] (2026-11-29) Revision 54: the Revision 53 assessment found three
+  defects in the guide checks, two behavioural and one a lost regression.
+  - CRLF: `FenceParser::parse` split on `\n` and left `\r`, which the marker
+    and closer rules read as content. The terminator is now stripped before
+    scanning while the raw byte length still drives body offsets. A CRLF
+    regression asserts the marker, fence, and body slice.
+  - Literal quote-shaped text: `published` stripped `>` from every body line,
+    so a `> #[given(...)]` line inside a Rust raw string counted as a step.
+    The scanner now records whether the fence sat inside a block quote, and the
+    binding strips quote prefixes only then. A regression uses a raw string in
+    a top-level fence.
+  - The info-string regression deleted with the old locator is restored against
+    the scanner-backed binding, with conflicting info-string and attribute
+    values.
+  - Whitaker's 400-line limit moved the fence records into
+    `parser/state.rs` and the pattern matcher into
+    `guide_tests/binding/matching.rs`; `parser.rs` is 374 lines and
+    `binding.rs` 364.
+  - Scope: 54 non-ExecPlan paths and 8,158 net added lines (44 paths and 7,301
+    counting only code and tests). `cs delta refs/tmp/main` reports no issue.
+
 - [x] (2026-11-29) Revision 53: the Revision 52 assessment found four further
   locator defects. Rather than patch the duplicate, the scanner now records
   each fence's body and the binding reads that record, so container
@@ -3772,6 +3793,18 @@ Downstream consumers need direct development dependencies on `rstest`,
   the maintainer decision the reviewer offers. The tree measures 42
   non-ExecPlan paths and 5,861 net added lines (32 paths and 5,038 counting
   only code and tests). No requirement, signature, or milestone changed.
+- Revision 54, 2026-11-29: the Revision 53 assessment returned three findings,
+  all upheld. Splitting on `\n` left `\r` in every line, so a CRLF checkout
+  failed the marker and closer rules; the terminator is now stripped before
+  scanning while raw byte lengths still drive body offsets. `published` also
+  stripped `>` from every body line, counting a `> #[given(...)]` line inside a
+  Rust raw string as a step; the scanner now records whether the fence was
+  quoted, and prefixes are stripped only then. The info-string regression lost
+  with the old locator is restored against the scanner-backed binding.
+  Whitaker's limit moved the fence records into `parser/state.rs` and the
+  matcher into `guide_tests/binding/matching.rs`. The tree measures 54
+  non-ExecPlan paths and 8,158 net added lines (44 paths and 7,301 counting
+  only code and tests).
 - Revision 53, 2026-11-29: the Revision 52 assessment returned four locator
   findings, all upheld, and they showed the duplication itself was the defect:
   the binding re-implemented container, fence, and marker recognition. The

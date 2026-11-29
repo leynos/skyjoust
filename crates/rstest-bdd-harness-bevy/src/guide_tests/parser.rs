@@ -26,44 +26,16 @@ mod lexicon;
 mod line;
 #[path = "parser/scan.rs"]
 mod scan;
+#[path = "parser/state.rs"]
+mod state;
 
 use blocks::{is_atx_heading, is_thematic_break};
 use containers::{Containers, Line, list_marker, opens_tab_padded_item, ordered_delimiter};
 use html::HtmlBlocks;
 use lexicon::{Delimiter, fence_delimiter, marker_identifier};
 use scan::{ContainerScan, Prefix, indented_content, is_blank_line};
-
-/// One fenced block and the marker immediately above it, if any.
-#[derive(Debug)]
-pub(super) struct Fence<'a> {
-    pub(super) language: &'a str,
-    pub(super) marker: Option<&'a str>,
-    /// The lines between the opener and the closer, as written.
-    ///
-    /// The body keeps its container prefixes and excludes the opener's info
-    /// string, so a reader cannot mistake info-string text for an attribute.
-    pub(super) body: &'a str,
-}
-
-/// An open fence awaiting its closing delimiter.
-struct OpenFence<'a> {
-    /// Byte offset just past the opener's line, where the body begins.
-    body_start: usize,
-    /// Identity of the innermost container holding the opener.
-    ///
-    /// Only a delimiter in that same container closes the block; a quoted line
-    /// inside a top-level fence is content. A sibling container of equal depth
-    /// is outside the fence's container, which a depth count alone could not
-    /// distinguish.
-    container: usize,
-    /// Block-quote nesting depth at the opener, for diagnostics.
-    quote_depth: usize,
-    /// Number of list items containing the opener, for diagnostics.
-    list_depth: usize,
-    delimiter: Delimiter,
-    language: &'a str,
-    marker: Option<&'a str>,
-}
+pub(super) use state::Fence;
+use state::OpenFence;
 
 /// Splits the guide into fenced blocks, enforcing marker placement.
 ///
@@ -111,9 +83,13 @@ impl<'a> FenceParser<'a> {
         let mut offset = 0;
         for (index, raw) in text.split_inclusive('\n').enumerate() {
             let line = raw.strip_suffix('\n').unwrap_or(raw);
+            // A CRLF checkout leaves `\r` after stripping `\n`; it is part of
+            // the line ending, not content, but the raw length still includes
+            // both characters so body offsets stay correct.
+            let text_line = line.strip_suffix('\r').unwrap_or(line);
             self.line_start = offset;
             self.line_len = raw.len();
-            self.visit(line, index + 1)?;
+            self.visit(text_line, index + 1)?;
             offset += raw.len();
         }
         self.finish()
@@ -228,6 +204,7 @@ impl<'a> FenceParser<'a> {
                     language: open.language,
                     marker: open.marker,
                     body,
+                    quoted: open.quote_depth > 0,
                 });
             }
             Some(open) => self.open = Some(open),

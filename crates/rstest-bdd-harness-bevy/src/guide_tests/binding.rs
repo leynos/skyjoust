@@ -12,6 +12,11 @@
 
 use rstest::rstest;
 
+#[path = "binding/matching.rs"]
+mod matching;
+
+use matching::matches_text;
+
 use super::parser::parse_fences;
 /// Feature text the guide's scenario example binds.
 const FEATURE: &str = include_str!("../../tests/features/bevy_scenario.feature");
@@ -109,6 +114,8 @@ const INDEX_PREFIX: &str = "index = ";
 /// The guide's scenario fence, located by the scanner itself.
 struct Fence<'a> {
     body: &'a str,
+    /// Whether the fence sat inside a block quote.
+    quoted: bool,
 }
 
 impl<'a> Fence<'a> {
@@ -125,7 +132,10 @@ impl<'a> Fence<'a> {
             .ok()?
             .into_iter()
             .find(|fence| fence.marker == Some(marker))
-            .map(|fence| Self { body: fence.body })
+            .map(|fence| Self {
+                body: fence.body,
+                quoted: fence.quoted,
+            })
     }
 
     /// Returns the feature path the fence binds.
@@ -164,12 +174,20 @@ fn quoted_after<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
 
 /// Returns the step patterns `fence` publishes, in body order.
 fn published_patterns<'a>(fence: &Fence<'a>) -> Vec<Pattern<'a>> {
-    fence.body.lines().filter_map(published).collect()
+    fence
+        .body
+        .lines()
+        .filter_map(|line| published(line, fence.quoted))
+        .collect()
 }
 
 /// Returns the step attribute `line` declares, if it declares one.
-fn published(line: &str) -> Option<Pattern<'_>> {
-    let trimmed = strip_quote_prefixes(line);
+fn published(line: &str, quoted: bool) -> Option<Pattern<'_>> {
+    let trimmed = if quoted {
+        strip_quote_prefixes(line)
+    } else {
+        line.trim_start()
+    };
     ATTRIBUTES.iter().find_map(|(prefix, keyword)| {
         trimmed
             .strip_prefix(prefix)?
@@ -225,77 +243,6 @@ fn classified_step<'a>(line: &'a str, previous: &mut Keyword) -> Option<Step<'a>
         keyword: *previous,
         text,
     })
-}
-
-/// A pattern split at its first placeholder.
-struct Placeholder<'a> {
-    /// Text the captured value must follow.
-    literal: &'a str,
-    /// The `name:type` spec between the braces.
-    spec: &'a str,
-    /// Everything after the closing brace.
-    tail: &'a str,
-}
-
-impl<'a> Placeholder<'a> {
-    /// Splits `pattern` at its first placeholder, if it has one.
-    fn split(pattern: &'a str) -> Option<Self> {
-        let open = pattern.find('{')?;
-        let (literal, after_open) = pattern.split_at(open);
-        let close = after_open.find('}')?;
-        Some(Self {
-            literal,
-            spec: after_open.get(1..close)?,
-            tail: after_open.get(close + 1..)?,
-        })
-    }
-
-    /// Whether `captured` satisfies this placeholder's type.
-    fn binds(&self, captured: &str) -> bool {
-        !captured.is_empty()
-            && match self.spec.split_once(':').map_or("", |(_, ty)| ty) {
-                "u32" => captured.chars().all(|character| character.is_ascii_digit()),
-                _ => true,
-            }
-    }
-}
-
-/// Whether `pattern`, with `{name:type}` placeholders, matches `text`.
-fn matches_text(pattern: &str, text: &str) -> bool {
-    let Some(placeholder) = Placeholder::split(pattern) else {
-        return text == pattern;
-    };
-    let Some(rest) = text.strip_prefix(placeholder.literal) else {
-        return false;
-    };
-    let next_literal = placeholder.tail.split('{').next().unwrap_or_default();
-    if next_literal.is_empty() {
-        return placeholder.binds(rest);
-    }
-    let Some(position) = rest.find(next_literal) else {
-        return false;
-    };
-    let Some((captured, remaining)) = rest.split_at_checked(position) else {
-        return false;
-    };
-    placeholder.binds(captured) && matches_text(placeholder.tail, remaining)
-}
-
-#[rstest]
-#[case(("the counter reads {value:u32}", "the counter reads 3", true))]
-#[case(("the counter reads {value:u32}", "the counter reads three", false))]
-#[case(("advances {count:u32} times", "advances 2 times", true))]
-#[case(("advances {count:u32} times", "advances 2 ticks", false))]
-#[case(("a plain pattern", "a plain pattern", true))]
-#[case(("a plain pattern", "another pattern", false))]
-fn placeholder_matching_is_decided_by_the_pattern(#[case] case: (&str, &str, bool)) {
-    let (pattern, text, expected) = case;
-
-    assert_eq!(
-        matches_text(pattern, text),
-        expected,
-        "pattern {pattern:?} against {text:?}"
-    );
 }
 
 #[rstest]
@@ -371,4 +318,47 @@ fn a_marker_shaped_line_inside_a_fence_is_literal() {
         "the literal marker must not be selected"
     );
     assert_eq!(fence.index(), Some(2), "the real fence supplies the index");
+}
+
+#[test]
+fn the_info_string_cannot_supply_the_attributes() {
+    let guide = concat!(
+        "<!-- tested-example: bevy-harness-scenario -->\n",
+        "~~~rust path = \"tests/features/wrong.feature\" index = 7\n",
+        "#[scenario(path = \"tests/features/right.feature\", index = 2)]\n",
+        "~~~\n",
+    );
+    let fence = Fence::in_guide(guide).expect("the fence is located");
+
+    assert_eq!(
+        fence.path(),
+        Some("tests/features/right.feature"),
+        "the attribute must supply the path, not the info string"
+    );
+    assert_eq!(
+        fence.index(),
+        Some(2),
+        "the attribute must supply the index, not the info string"
+    );
+}
+
+#[test]
+fn a_quoted_pattern_in_a_rust_fence_is_literal() {
+    // The `>` line is string content inside a top-level Rust fence, so it must
+    // not be counted as a published step.
+    let guide = concat!(
+        "<!-- tested-example: bevy-harness-scenario -->\n",
+        "```rust\n",
+        "const TEXT: &str = r#\"\n",
+        "> #[given(\"a fake step\")]\n",
+        "\"#;\n",
+        "```\n",
+    );
+    let fence = Fence::in_guide(guide).expect("the fence is located");
+
+    assert!(
+        published_patterns(&fence).is_empty(),
+        "literal string content must not publish a pattern, got {:?}",
+        published_patterns(&fence)
+    );
 }

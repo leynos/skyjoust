@@ -100,3 +100,21 @@ proptest! {
         );
     }
 }
+
+#[test]
+fn a_crlf_checkout_parses_like_lf() {
+    // `\r` is part of the line ending, not content: a marker, a fence, and a
+    // body must parse and slice identically when the file uses CRLF.
+    let text = "<!-- tested-example: example -->\r\n```rust\r\nlet value = 1;\r\n```\r\n";
+    let fence = single_fence(text, "the CRLF fence");
+
+    assert_eq!(
+        fence.marker,
+        Some("example"),
+        "the CRLF marker must be read"
+    );
+    assert_eq!(
+        fence.body, "let value = 1;\r\n",
+        "the body must keep the raw bytes after the opener"
+    );
+}
