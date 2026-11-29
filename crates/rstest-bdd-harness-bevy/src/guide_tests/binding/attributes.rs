@@ -78,17 +78,19 @@ pub(super) fn published_patterns<'a>(fence: &Fence<'a>) -> Vec<Pattern<'a>> {
 struct Literals {
     /// Hash count of the open raw string, when one is open.
     raw_hashes: Option<usize>,
-    /// Whether a block comment is open.
-    block_comment: bool,
+    /// Nesting depth of the open block comment, zero when none is open.
+    ///
+    /// Rust block comments nest, so `/* /* */` leaves one comment open.
+    comment_depth: usize,
 }
 
 impl Literals {
     /// Updates the literal state and reports whether `text` is literal.
     fn skips(&mut self, text: Text<'_>) -> bool {
-        match (self.raw_hashes, self.block_comment) {
+        match (self.raw_hashes, self.comment_depth) {
             (Some(hashes), _) => self.close_raw(text, hashes),
-            (None, true) => self.close_comment(text),
-            (None, false) => self.opens_literal(text),
+            (None, depth) if depth > 0 => self.advance_comment(text),
+            (None, _) => self.opens_literal(text),
         }
     }
 
@@ -101,10 +103,8 @@ impl Literals {
     }
 
     /// Advances an open block comment, reporting that the line is literal.
-    fn close_comment(&mut self, text: Text<'_>) -> bool {
-        if text.as_str().contains("*/") {
-            self.block_comment = false;
-        }
+    fn advance_comment(&mut self, text: Text<'_>) -> bool {
+        self.comment_depth = comment_depth(text.as_str(), self.comment_depth);
         true
     }
 
@@ -116,13 +116,9 @@ impl Literals {
             }
             return true;
         }
-        let opens_comment = text
-            .as_str()
-            .find("/*")
-            .and_then(|open| text.as_str().get(open + 2..))
-            .is_some_and(|rest| !rest.contains("*/"));
-        if opens_comment {
-            self.block_comment = true;
+        let depth = comment_depth(text.as_str(), 0);
+        if depth > 0 {
+            self.comment_depth = depth;
             return true;
         }
         false
@@ -148,6 +144,36 @@ fn raw_string_opener(text: Text<'_>) -> Option<(usize, Text<'_>)> {
         }
     }
     None
+}
+
+/// The block-comment depth after scanning `text` from `start` depth.
+///
+/// Rust's block comments nest, so the scan counts openers and closers rather
+/// than stopping at the first `*/`. A `/*` after a quote on the same line is
+/// treated as string content, which keeps `let s = "/*";` from opening one.
+fn comment_depth(text: &str, start: usize) -> usize {
+    let Some(scan_from) = text
+        .find("/*")
+        .filter(|open| text.get(..*open).is_none_or(|before| !before.contains('"')))
+    else {
+        return start.saturating_sub(text.matches("*/").count());
+    };
+    let mut characters = text.get(scan_from..).unwrap_or_default().chars().peekable();
+    let mut depth = start;
+    while let Some(character) = characters.next() {
+        match (character, characters.peek().copied()) {
+            ('/', Some('*')) => {
+                depth += 1;
+                characters.next();
+            }
+            ('*', Some('/')) => {
+                depth = depth.saturating_sub(1);
+                characters.next();
+            }
+            _ => {}
+        }
+    }
+    depth
 }
 
 /// Whether `text` closes a raw string opened with `hashes` hashes.

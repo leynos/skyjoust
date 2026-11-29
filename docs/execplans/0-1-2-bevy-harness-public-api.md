@@ -191,8 +191,8 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   size constraint or tolerance in this plan: only non-ExecPlan files count
   towards the path and net-line limits, including when an ExecPlan is added or
   updated in the same change. The maintainer raised the limits from 32 paths
-  and 2,000 net added lines on 2026-11-22; the Revision 56 tree at 56 paths and
-  8,386 net added lines is within them, so the scope tolerance is not exceeded
+  and 2,000 net added lines on 2026-11-22; the Revision 57 tree at 56 paths and
+  8,449 net added lines is within them, so the scope tolerance is not exceeded
   (see the next bullet for the earlier measurements and the escalation it
   closes).
 - Scope evidence (2026-11-20, Revision 12; limits raised 2026-11-22): the
@@ -1140,6 +1140,20 @@ mutation testing), `execplans` (keep this document current), `commit-message`,
   - Scope: 42 non-ExecPlan paths and 5,981 net added lines (32 paths and 5,097
     counting only code and tests), unchanged under the new base; no
     requirement, signature, or milestone changed.
+- [x] (2026-11-29) Revision 57: the Revision 56 assessment found two further
+  guide-check defects, both valid.
+  - Nested block comments: the scanner closed a comment at the first `*/`, so
+    the attribute between an inner and outer terminator was published. Depth
+    is now counted, with a `/*` after a quote on the same line treated as
+    string content. A nested-comment case in the literal-content table fails
+    against `8c199c5`.
+  - The users' guide's hidden driver selected the first line starting with
+    `#[scenario(`, without skipping strings or comments. It now tracks raw
+    strings and nested block comments before selecting the attribute, matching
+    the binding.
+  - Scope: 56 non-ExecPlan paths and 8,449 net added lines (46 paths and 7,551
+    counting only code and tests). `cs delta refs/tmp/main` reports no issue.
+
 - [x] (2026-11-29) Revision 56: the Revision 55 assessment found two further
   guide-binding defects, both valid.
   - A commented-out `#[scenario(...)]` could be selected because the search
@@ -3828,6 +3842,14 @@ Downstream consumers need direct development dependencies on `rstest`,
   the maintainer decision the reviewer offers. The tree measures 42
   non-ExecPlan paths and 5,861 net added lines (32 paths and 5,038 counting
   only code and tests). No requirement, signature, or milestone changed.
+- Revision 57, 2026-11-29: the Revision 56 assessment returned two findings,
+  both upheld. The comment tracker closed at the first `*/`, although Rust
+  comments nest, so an attribute between an inner and outer terminator was
+  published; the tracker now counts depth. The users' guide's hidden driver
+  also selected the first `#[scenario(` line without skipping strings or
+  comments; it now applies the same literal tracking. The tree measures 56
+  non-ExecPlan paths and 8,449 net added lines (46 paths and 7,551 counting
+  only code and tests).
 - Revision 56, 2026-11-29: the Revision 55 assessment returned two findings,
   both upheld. A commented-out `#[scenario(...)]` was selected because the
   attribute was found by text search; the search now walks code lines and

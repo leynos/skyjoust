@@ -326,12 +326,47 @@ fn then_frame_count_reads(
 #         .split("<!-- tested-example: bevy-harness-scenario -->")
 #         .nth(1)
 #         .expect("the guide carries the scenario fence");
-#     let attribute = fence
-#         .lines()
-#         .skip_while(|line| !line.trim_start().starts_with("#[scenario("))
-#         .take_while(|line| !line.contains(")]"))
-#         .collect::<Vec<_>>()
-#         .join("\n");
+#     let mut attribute = String::new();
+#     let mut raw: Option<usize> = None;
+#     let mut comment = 0usize;
+#     for line in fence.lines() {
+#         let text = line.trim_start();
+#         if let Some(hashes) = raw {
+#             if text.contains(&format!("\"{}", "#".repeat(hashes))) {
+#                 raw = None;
+#             }
+#             continue;
+#         }
+#         if comment > 0 {
+#             comment += text.matches("/*").count();
+#             comment = comment.saturating_sub(text.matches("*/").count());
+#             continue;
+#         }
+#         if let Some(open) = text.find("r#") {
+#             let hashes = text[open + 1..].chars().take_while(|c| *c == '#').count();
+#             if text[open + 1 + hashes..].starts_with('"') {
+#                 raw = Some(hashes);
+#                 continue;
+#             }
+#         }
+#         if let Some(open) = text.find("/*") {
+#             if !text[open + 2..].contains("*/") {
+#                 comment = 1;
+#                 continue;
+#             }
+#         }
+#         if attribute.is_empty() {
+#             if text.starts_with("#[scenario(") {
+#                 attribute.push_str(line);
+#                 attribute.push('\n');
+#             }
+#         } else if text.contains(")]") {
+#             break;
+#         } else {
+#             attribute.push_str(line);
+#             attribute.push('\n');
+#         }
+#     }
 #     let index: usize = attribute
 #         .split("index = ")
 #         .nth(1)
