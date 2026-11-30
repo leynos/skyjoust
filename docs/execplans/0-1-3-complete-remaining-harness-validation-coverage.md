@@ -1,0 +1,564 @@
+# Complete the remaining harness validation coverage (0.1.3)
+
+Status: DRAFT — awaiting explicit approval before implementation.
+
+Branch: `0-1-3-complete-remaining-harness-validation-coverage`.
+
+This execution plan is a living document. Keep `Constraints`, `Tolerances`,
+`Risks`, `Progress`, `Surprises & discoveries`, `Decision log`,
+`Outcomes & retrospective`, `Conformance basis`, and `Verification plan`
+current throughout execution.
+
+## Purpose / big picture
+
+Complete roadmap `0.1.3` by proving the remaining consumer-facing contracts of
+`rstest-bdd-harness-bevy`: a harness alias compiles through the scenario macro,
+real process diagnostics retain scenario identity, and scenario outlines take
+the correct panic and cleanup paths. A scenario outline is a Gherkin scenario
+instantiated once for each row in an `Examples` table.
+
+Today, an alias is exercised at runtime, formatter output has unit snapshots,
+and one ordinary failing scenario is covered. After this work, a downstream
+consumer can rely on dedicated compile-pass evidence, captured standard error
+and tracing output, and independently checked outline cases. All examples use
+toy Bevy resources. No Skyjoust runtime resources are needed.
+
+This change delivers a plan only. Approval of this plan must precede all
+implementation milestones below. Leave roadmap `0.1.3` unchecked until the
+implementation and its acceptance evidence are complete.
+
+## Constraints
+
+- Preserve the public API and lifecycle in harness design §§4–7 and ADR 010,
+  as amended by ADR 011. Do not repair unrelated runtime behaviour or alter
+  upstream macros. Record any revealed contract defect and seek approval for
+  the resulting implementation deviation.
+- Keep all new test code inside `crates/rstest-bdd-harness-bevy/`. No Skyjoust,
+  Lille, sibling test-macro, renderer, window, GPU, or asset dependency is
+  permitted. Preserve the existing headless Bevy configuration.
+- Reuse the current `trybuild`, `rstest`, `rstest-bdd`, `googletest`,
+  `pretty_assertions`, and `insta` dependencies. No new dependency is initially
+  required; a process utility dependency requires an explicit plan amendment.
+- Keep the ordinary test process free of global panic-hook changes, global
+  tracing subscribers, and environment mutation. Configure child environments
+  only through `Command`; use scoped subscribers in child test execution.
+- Do not broaden snapshot normalization to erase phase, feature identity,
+  scenario name, feature line, step index, row payload, or cleanup failures.
+- Keep each source file at most 400 lines, use module documentation and clear
+  assertion diagnostics, and preserve explicit feature `include_str!` bindings.
+- Completed ExecPlans are historical evidence and must not be rewritten.
+  This task does not implement roadmap `0.1.4` or change state graphs.
+
+## Context and orientation
+
+The inspected baseline is `eeeb4baf2ec27a571e93d606bba947c2e6362412`. Roadmap
+`0.1.2` is the prerequisite. Its implementation is present; its old plan's
+delivery status is historical and is not current hosted-status evidence. Before
+execution, confirm the approved base contains that implementation.
+
+`crates/rstest-bdd-harness-bevy/src/harness.rs` owns `BevyHarness` and scenario
+lifecycle orchestration. `src/context.rs` owns `BevyScenario`; `src/panic.rs`
+owns the diagnostic formatter. `src/panic_tests.rs` and `src/snapshots/`
+already test that formatter. `src/harness_tests/panics.rs` and its submodules
+cover hostile panic and cleanup cases. `src/harness_tests/recorder.rs` is an
+existing handwritten scoped tracing subscriber; reuse its recording approach
+without exposing private test support as public runtime API.
+
+Within that crate, `tests/macro_ui.rs` registers `trybuild` pass/fail cases.
+`tests/ui/bdd_macro_contract.rs` tests fixture and step macros but does not
+select a harness alias with `#[scenario]`. `tests/headless_scenario.rs` already
+uses `BareHarness = BevyHarness<BareBevyProfile>`, binds three feature files,
+and checks ordinary panic metadata. Its sibling `headless_scenario/steps.rs`
+holds toy-resource steps. `tests/features/bevy_panic.feature` currently has one
+scenario. Extend these established boundaries, rather than adding a second
+lifecycle implementation or general subprocess framework.
+
+The manifest already supplies `googletest = "0.14.3"`, `rstest = "0.29"`,
+`rstest-bdd = "0.6.0"`, `insta = "1"`, `pretty_assertions = "1"`, and
+`trybuild = "1"`. These are caret requirements. The Bevy requirement is
+`0.20.0` with `std` and default features disabled. Resolve actual versions from
+`Cargo.lock`; do not upgrade them for this coverage increment.
+
+The prior plan `docs/execplans/0-1-2-bevy-harness-public-api.md` records an
+original allowance of 32 paths and 2,000 net added lines, raised by the
+maintainer to 80 paths and 10,000 lines on 22 November 2026. Its history
+includes hostile-error handling, documentation checks, and repeated source
+splits. Those were scope and underestimated integration costs of the preceding
+API implementation, not a budget for this task. The current survey suggests one
+alias fixture, one process driver with narrowly scoped support, one outline
+feature, several snapshots, and updates to live guides. Budgets below include
+room for process cleanup and normalization tests without authorizing runtime
+redesign.
+
+## Conformance basis
+
+All local references below were inspected or located at the baseline revision.
+There is no separate task-specific Terms of Reference document.
+
+- `REQ-ALIAS`: roadmap `0.1.3` and harness design §§7 and 10 require a
+  compile-pass fixture selecting an alias implementing `HarnessAdapter` and
+  `Default`. Discharge in `EP-M1` with `macro_ui`.
+- `REQ-OUTPUT`: roadmap `0.1.3`, harness design §6, and ADR 010 require
+  process-level standard-error and tracing snapshots retaining primary panic
+  identity when cleanup fails. Discharge in `EP-M2` with `process_output`.
+- `REQ-OUTLINE`: roadmap `0.1.3` and harness design §10 require broader panic
+  scenarios. Discharge in `EP-M3` with multiple real generated outline rows.
+- `REQ-BOUNDARY`: harness design §§9–11 and ADR 009 require independent,
+  extractable headless tests. Preserve the existing `extraction_boundary` tests
+  at every milestone; close documentation in `EP-M4`.
+- `docs/skyjoust-technical-design.md` §§4, 5, and 14 and
+  `docs/skyjoust-state-graphs-README.md` establish downstream context; gameplay
+  state-machine verification remains outside this increment.
+- `docs/rust-testing-with-rstest-fixtures.md` guides finite-case fixtures;
+  `docs/reliable-testing-in-rust-via-dependency-injection.md` guides child
+  process isolation; `docs/rust-doctest-dry-guide.md` governs any changed
+  examples. `docs/complexity-antipatterns-and-refactoring-strategies.md`
+  governs narrowly scoped support extraction.
+- The requested `docs/rstest-bdd-users-guide.md` is superseded in the index by
+  `docs/rstest-bdd-v0.6.0-users-guide.md`; use that version and its migration
+  guide for macro and outline semantics. The requested
+  `docs/ortho-config-users-guide.md` is absent. No configuration integration is
+  proposed, so this absence does not block the plan; do not invent its contents
+  or add a configuration dependency.
+- Use `docs/contents.md`, `docs/repository-layout.md`, and
+  `docs/documentation-style-guide.md` for documentation ownership and style.
+  Relevant skills are `codegraph-mcp`, `rust-router` (routing to
+  `rust-unit-testing` for tests), `leta`, `execplans`, `firecrawl-mcp`,
+  `logisphere-design-review`, `commit-message`, and `pr-creation`.
+
+## Verification plan
+
+### Abstract model and obligations before implementation
+
+Model one scenario invocation by its identity `(feature, name, line, row)`, its
+phase (`configure`, `steps`, `cleanup`), its primary outcome, cleanup outcome,
+and emitted diagnostics. An outline row denotes a separate invocation with a
+fresh toy application. The observable process result is exit status, standard
+output, standard error, and recorded tracing events. This model does not depend
+on the formatter implementation or its snapshot strings.
+
+Preconditions are a valid bound feature, successful configuration, an unwind
+panic strategy, and a selected test that actually runs. A success row returns
+success and cleans up once. A step-panic row runs cleanup once and reports the
+original failure, augmented with phase and scenario metadata. Cleanup failure
+must produce a non-empty error event without replacing that primary failure.
+The representation bridge maps macro metadata to the independently inspected
+feature text and maps a unique row marker to that row's executed step. Never
+infer successful execution merely from process exit or a matching substring.
+
+`INV-ALIAS`: an alias used in the real scenario attribute participates in macro
+expansion and trait checking. Test at `tests/ui/harness_alias.rs`, registered
+explicitly in `tests/macro_ui.rs`. Confirm a deliberately invalid alias fails
+for the intended trait/path reason, then restore it. A dormant declaration
+removed by conditional compilation does not discharge this obligation.
+
+`INV-OUTPUT`: a failing child exits unsuccessfully and emits the crate-prefixed
+augmented panic, with phase, feature path, one-based line, quoted scenario
+name, and the intended failing step and payload. `tests/process_output.rs` must
+assert those fields semantically before comparing an `insta` snapshot. A child
+with no matching test or an unrelated panic must fail the parent assertions.
+
+`INV-CLEANUP`: the step-panic/cleanup-error child records exactly one cleanup
+attempt and at least one actual harness error event containing the relevant
+metadata and cleanup failure; the primary failure remains visible. Exercise
+success, step panic with successful cleanup, and step panic with failed
+cleanup. Do not require a brittle total count of all panic-hook messages.
+Temporarily remove the harness cleanup-error event and verify the tracing
+assertion fails.
+
+`INV-ROWS`: at least two panic outline rows carry distinct payload markers, and
+a success witness demonstrates fresh state. For each row, check that the
+intended step was reached, the initial resource was clean, and cleanup ran
+once. Derive line semantics from the pinned macro contract and feature text,
+not from the diagnostic under test. Change one expected row marker to the other
+row's marker and prove rejection. The pinned macro supplies the shared outline
+name and declaration line to every row; row payloads, not an invented metadata
+suffix, distinguish cases.
+
+`INV-CAPTURE`: process capture preserves relevant bytes, fails on missing or
+malformed output, and cannot hang or grow without bounds. Any newly extracted
+normalizer or capture helper gets `rstest` unit cases for its promised
+branches, including overflow, timeout, invalid UTF-8, and stable-field
+preservation where applicable. Use `googletest` matchers for semantic checks and
+`pretty_assertions` for exact structured comparisons. Do not add a generic
+parser when exact delimiters and existing APIs suffice.
+
+### Trusted assumptions and method selection
+
+Rust panic unwinding, OS process isolation, `trybuild` compilation, Bevy's
+headless application, and pinned `rstest-bdd` expansion are external
+assumptions. Exercise their repository-owned integration; do not claim to prove
+their internals. Child tests assume normal process spawning and no descendants.
+Compilation queue time is separate from the child execution deadline.
+
+These are finite integration and diagnostic contracts, not new unbounded
+business logic or a pure algorithm. Verus, Kani, and new property tests are not
+warranted. Existing tick `proptest` tests remain regression coverage. There are
+no new formal lemmas or axioms introduced solely to make a proof pass. If a
+later defect reveals a suitable pure invariant, revise the plan before adding a
+Verus milestone; specify independent premises and an executable bridge, provide
+the verification command, and prohibit `assume`, `admit`, or trusted proof
+bodies. A formal proof would not replace macro/process tests.
+
+### Proposed behavioural specification
+
+Add `crates/rstest-bdd-harness-bevy/tests/features/bevy_panic_outline.feature`
+for `REQ-OUTLINE`. Bind it with the real `#[scenario]` macro. Proposed text:
+
+```gherkin
+Feature: Outline failures retain their scenario identity
+  Scenario Outline: A failing row retains its own payload
+    Given a fresh headless app for row <row>
+    When row <row> panics with marker <marker>
+    Then the row has not reached the final step
+
+    Examples:
+      | row | marker       |
+      | 1   | outline-one  |
+      | 2   | outline-two  |
+
+  Scenario: A successful invocation starts with clean state
+    Given a fresh headless app for row 3
+    When the app advances once
+    Then the toy counter is 1
+```
+
+The panic scenarios deliberately never reach `Then`. The parent process test
+owns assertions about failure, diagnostics, and cleanup. An independent marker
+proves execution reached `When`; merely observing the unreachable step's
+absence is insufficient. Keep the final wording synchronized with the adopted
+steps.
+
+## Plan of work
+
+### EP-M1: establish the alias compile contract
+
+After approval, run the existing baseline gates and record candidate identity.
+Add `tests/ui/harness_alias.rs` with a concrete toy profile alias selected by
+`#[scenario(harness = TestBevyHarness)]`, plus the direct base harness import
+required by expansion. Reuse an existing small feature if its path resolves
+under the generated `trybuild` crate; otherwise add a dedicated tiny feature.
+Use `BevyAttributePolicy` only as the documented marker. Keep `main` trivial.
+
+First prove the fixture is actually type-checked: inspect expansion/test
+configuration and temporarily use a non-harness alias. Require the registered
+pass case to fail on that alias, not on a missing feature. Stop if changing
+only the macro-selected alias does not fail: a separate trait assertion is not
+a substitute. Record the mechanism that keeps generated invocation code active
+in `trybuild`. Restore the valid alias and require it to pass. `trybuild::pass`
+also executes `main`; this is compile-contract evidence, not proof that
+generated test functions ran. Runtime alias coverage remains in
+`headless_scenario.rs`.
+
+This coverage-only work may pass immediately against existing production code.
+Use the deliberate negative control as the red stage, restore the valid
+contract as green, and refactor only test support. Do not manufacture a
+production defect to satisfy a red/green ritual. Gate and commit the plateau;
+process and outline gaps remain.
+
+### EP-M2: capture real process diagnostics
+
+Add `tests/process_output.rs` and small modules under `tests/process_output/`.
+The existing `crates/skyjoust_stateright_validator/tests/validate_trace_cli.rs`
+uses unbounded `wait_with_output`; it is unsuitable as a bounded runner and
+must not become a sibling dependency. Preferred execution is the current
+compiled test executable with an exact child-test selector, one test thread,
+and output capture disabled in libtest. This avoids nested Cargo builds.
+Establish the selected generated scenario's registration and ignored-test
+attribute behaviour with a focused probe before relying on this shape. Use
+`--ignored --exact`, `--nocapture`, and `--test-threads=1` for the child;
+verify its listed case name and require one executed test. The parent never
+selects itself as the child. Child fixtures must not run accidentally in normal
+workspace gates or recursively invoke the parent.
+
+Use a normal success child, a step-panic child, and a step-panic/cleanup-error
+child with the public harness and real scenario macro. Select a test-local
+`RecordingHarness<P>` decorator through the child scenario attribute. It
+implements the pinned `HarnessAdapter` trait with `Context = BevyScenario` and
+`Default`, and delegates the unchanged request to `BevyHarness<P>::run` inside
+`tracing::subscriber::with_default`. Keep `BevyAttributePolicy` as the separate
+scenario attribute. This wrapper adds no lifecycle policy: it exists only in
+process-test support and keeps the scoped subscriber active through real
+harness cleanup and error emission. Adapt the existing recorder approach to
+write framed event records immediately to child standard output, including
+checked write errors; do not rely on code after a panic to flush a buffered
+recorder. Capture actual harness events, not synthetic equivalents emitted by
+the fixture. The alias compile fixture in `EP-M1` continues to select
+`BevyHarness` directly. The default panic hook must write to the captured child
+standard error. Keep the library free of global subscriber or hook
+installation. Forward the original request and generic return value unchanged;
+preserve all associated requirements of the pinned trait and avoid adding
+`P: Default`. Preserve the existing recorder's callsite-interest handling. A
+subscriber write failure must not panic during unwinding: expose a capture
+failure that the parent rejects, and reject truncated or malformed frames.
+
+Separate tracing records from libtest chatter using an explicit fixture-owned
+output boundary or channel. Preserve event level and metadata. Snapshot the
+normalized standard-error diagnostic and tracing stream separately under
+`tests/snapshots/`; assert successful execution produces no harness error
+record. Check raw capture before normalization so an empty stream cannot pass.
+Require a normal libtest failure exit for panic cases; signal termination,
+timeout, overflow, or another capture error must never satisfy that
+expectation. Include zero-match and unrelated-panic negative controls and
+require their rejection. Normalize only absolute checkout prefixes, platform
+line endings, unstable Rust source locations, and concrete harness type
+spelling where needed. Do not snapshot elapsed test time, thread IDs,
+backtraces, or libtest summaries.
+
+Set `RUST_BACKTRACE=0` and colour settings on the child command. Give each
+operation a 30-second total budget: at most 25 seconds for child execution and
+capture, reserving five seconds for termination, reaping, and reader
+completion. Apply a 1 MiB retained-buffer maximum per output stream while
+concurrently draining both pipes; report overflow immediately while reading,
+rather than checking after `read_to_end`. On timeout, overflow, read failure,
+or assertion unwind, terminate and reap only the owned child, join readers, and
+surface the original cause. A platform failure to terminate or reap is an
+infrastructure failure, never successful evidence; record it rather than
+waiting silently. No child may launch descendants or leave inherited pipe
+handles elsewhere. Test failure paths with tiny fixture modes that exceed the
+byte bound or await an explicit parent trigger. Inject a short deadline for
+timeout tests and prove the child was reaped and readers completed. A helper is
+test-local, may serve only these process tests, and must not become public
+harness API.
+
+The probe is a decision gate: if exact generated-test selection, subscriber
+scope, or a bounded runner cannot be implemented within these constraints,
+record evidence and obtain approval for a separate fixture executable or a
+small process dependency. Do not silently add an infrastructure framework.
+Snapshot creation starts red with reviewed missing snapshots; seeded omission
+of a required field/event must also fail. Restore the intact implementation,
+review snapshots, run all gates, and commit. Outline coverage remains.
+
+### EP-M3: exercise outline panic paths
+
+Bind the proposed outline feature in the child fixture layer and select each
+row explicitly. Reuse the process driver and recording profile from `EP-M2`.
+Check the pinned macro's generated test names with `--list`; do not hard-code
+an assumed naming scheme. Each expected child must run exactly one selected
+row. Include row-specific snapshots and semantic field checks, including step
+index and independent feature-line expectations.
+
+Use a toy resource to record configure, intended-step, and cleanup witnesses.
+Prove each invocation starts fresh. Add the cleanup-error variant for a panic
+row, preserving its original marker; reuse the ordinary failure cases rather
+than replicating the entire hostile-payload matrix from `0.1.2`. Prove the
+wrong-row negative control fails and a success witness passes. Gate and commit
+the plateau; only documentation and final acceptance remain.
+
+### EP-M4: reconcile documentation and deliver
+
+Update harness design §§6, 7, and 10 to name the delivered compile/process/
+outline evidence and its limits. Document child selection, output boundaries,
+normalization, and recovery in `docs/developers-guide.md`. Update
+`docs/repository-layout.md` for the new test modules and `docs/contents.md`
+where needed. Update `docs/users-guide.md` for any consumer-facing clarified
+failure guarantee or usage example; do not imply this coverage task introduced
+a new public API. If architecture changes substantively, propose an ADR through
+the amendment process before implementation; do not overwrite ADR 010.
+
+After all acceptance passes, mark `0.1.3` done using the roadmap's existing
+completed-item convention and the `mapsplice` skill. Leave other tasks alone.
+Reconcile each `REQ` with final evidence and record limitations. Run the final
+gates, review the complete diff, and commit. Publish the implementation PR
+through the normal review workflow; do not mark the plan complete while a
+required upstream decision or acceptance item remains unresolved.
+
+## Concrete steps and acceptance
+
+Run commands from the repository root. Full candidate gates belong to one
+`scrutineer` agent and run sequentially. Use Bash `set -euo pipefail` and `tee`
+for every gate, with unique logs under `/tmp`; build output stays in the normal
+`target/` and the shared Cargo cache. Do not bypass compiler admission.
+
+At baseline and after each major milestone, run this sequence, stopping at the
+first failure and reading its log before changing or rerunning anything:
+
+```sh
+set -euo pipefail
+make fmt 2>&1 | tee /tmp/skyjoust-013-fmt.out
+make check-fmt 2>&1 | tee /tmp/skyjoust-013-check-fmt.out
+make lint 2>&1 | tee /tmp/skyjoust-013-lint.out
+make typecheck 2>&1 | tee /tmp/skyjoust-013-typecheck.out
+make test 2>&1 | tee /tmp/skyjoust-013-test.out
+make markdownlint 2>&1 | tee /tmp/skyjoust-013-markdownlint.out
+make nixie 2>&1 | tee /tmp/skyjoust-013-nixie.out
+```
+
+Use milestone and candidate SHA suffixes in real log names so evidence is not
+overwritten. Each command must exit zero; a timeout or interrupted build is
+incomplete evidence. Inspect any formatter changes outside the owned files.
+`make markdownlint` also runs spelling; do not hand-edit generated
+`typos.toml`. Unrelated dictionary regeneration requires the repository's
+separate base-PR workflow rather than inclusion in this task.
+
+For focused iteration, the following commands name exact targets. They do not
+replace Make gates; preserve inherited flags and the dev-fast fragment.
+
+```sh
+cargo --config tools/dev-fast/config.toml test -p rstest-bdd-harness-bevy --test macro_ui
+cargo --config tools/dev-fast/config.toml test -p rstest-bdd-harness-bevy --test process_output
+cargo --config tools/dev-fast/config.toml test -p rstest-bdd-harness-bevy --test headless_scenario
+cargo --config tools/dev-fast/config.toml test -p rstest-bdd-harness-bevy --test extraction_boundary
+```
+
+`macro_ui` must include the alias pass case and retain all existing cases.
+`process_output` must report passing parent tests despite deliberate child
+failures; record each child's expected status and test count. The full suite
+must continue to pass metadata, configure/cleanup, tick properties, formatter,
+and existing macro contracts. Run process tests twice after snapshot approval
+to check deterministic output. Record negative-control failures separately,
+then restore changes and rerun the affected targets before final gates.
+
+At each plateau, verify the assigned requirements, headless boundary, unchanged
+public API/dependency surface, and trace links. A failed gate prevents a commit
+or progression. Each successful plateau is independently useful and may be
+reverted with its single coherent commit; no compatibility layer is needed.
+
+## Tolerances (exception triggers)
+
+Count implementation changes against the approved starting commit, initially
+`eeeb4baf2ec27a571e93d606bba947c2e6362412`. Reconcile a moved base before
+coding. Exclude every `docs/execplans/` file from all size and file counts. Use
+`git diff --numstat BASE -- . ':!docs/execplans/**'` and
+`git ls-files --others --exclude-standard` to include untracked files before
+staging; after staging the diff includes their full additions.
+
+Independent limits are 1,000 added-plus-deleted code lines across at most 18
+code/fixture paths, 120 configuration lines across at most two paths, and 300
+documentation lines across at most six paths. Code includes Rust tests,
+Gherkin, and snapshots; configuration includes manifests and lockfiles;
+documentation includes live Markdown guides and roadmap. There are no
+generated-file exclusions. A mixed-purpose file counts wholly by its principal
+purpose; any executable build logic counts as code. No category offsets another.
+
+The expected inventory is two alias registration/fixture files, one alias
+feature if needed, one process root, up to three support modules, one outline
+feature, and up to eight separate stderr/tracing snapshot files: 16 paths with
+two contingency paths. No snapshot consolidation may hide distinct cases. The
+code allowance includes approximately 600 lines of fixtures/process support and
+400 lines of snapshots and failure-path tests. Configuration is contingency for
+an approved dependency adjustment, not permission to add one. Documentation
+allows focused corrections to the six named live files. Runtime source edits,
+new dependencies, macro patches, CI changes, or exceeding any limit require
+approval. Do not repeatedly raise budgets to accommodate accidental scope.
+
+After three failed attempts to establish a proposed test boundary, record the
+impasse and alternatives before further redesign. Host compiler queueing does
+not count as an implementation attempt or justify a second concurrent gate.
+There is no elapsed-work deadline. Ambiguous changes to lifecycle guarantees
+require a recorded decision and explicit approval.
+
+## Risks
+
+- High impact, medium likelihood: a compile fixture contains only code removed
+  by `cfg(test)`. Mitigate with expansion inspection and the bad-alias control.
+- High impact, medium likelihood: a child selector runs zero tests, or an
+  unrelated panic satisfies expectations. Require execution witnesses, exact
+  count, step index, metadata, and payload checks before snapshots.
+- Medium impact, medium likelihood: unstable libtest text makes snapshots
+  brittle. Snapshot bounded diagnostic/event regions and preserve semantic
+  fields through narrow normalization.
+- High impact, low likelihood: a pipe fills or a child survives a parent
+  assertion. Drain concurrently, enforce independent byte/time bounds, and test
+  owned-child cleanup paths.
+- Medium impact, medium likelihood: outline metadata differs from guessed row
+  semantics. Inspect the pinned macro and use a feature-derived oracle.
+- Medium impact, medium likelihood: compilation admission delays test builds.
+  Preserve shared caches and queue normally; child deadlines begin after build.
+
+## Progress
+
+- [x] (2026-11-30) Read repository guidance and inspected baseline contracts.
+- [x] (2026-11-30) Wyvern agents surveyed harness and documentation gaps.
+- [x] (2026-11-30) Drafted contract-first implementation and verification steps.
+- [x] (2026-11-30) Expert community review reconciled; subscriber seam,
+  bounded capture, negative controls, gate fail-fast, and path budget revised.
+- [x] (2026-11-30) Documentation gates passed: `make fmt`, `make check-fmt`,
+  `make markdownlint` (including spelling), `make nixie`, and diff checks.
+- [x] (2026-11-30) Plan prepared for draft PR publication; implementation
+  remains unapproved. Publication and validation links belong in the PR.
+- [ ] Explicit approval received.
+- [ ] EP-M1 alias compile contract completed and gated.
+- [ ] EP-M2 process diagnostics completed and gated.
+- [ ] EP-M3 outline scenarios completed and gated.
+- [ ] EP-M4 documentation, roadmap, and final acceptance completed.
+
+## Surprises & discoveries
+
+The runtime alias already works in `headless_scenario.rs`; the missing evidence
+is specifically a compile-pass fixture. Existing formatter snapshots do not
+exercise OS standard error or a subscriber's collected output. The requested
+OrthoConfig guide is absent and the indexed BDD guide is versioned. These facts
+narrow the task without changing its requested outcome.
+
+## Decision log
+
+- D1 (2026-11-30): preserve production behaviour and add tests at actual macro
+  and process boundaries. Pure formatter tests alone cannot prove emission.
+- D2 (2026-11-30): prefer child invocation of an existing test executable over
+  nested Cargo or a new fixture workspace. This reduces compilation and keeps
+  extraction local; a focused feasibility gate protects the uncertain macro
+  selection and subscriber-lifetime details.
+- D3 (2026-11-30): use finite cases, negative controls, and process snapshots.
+  No Verus milestone is justified for this diagnostic integration increment.
+- D4 (2026-11-30): deliberately invalid aliases and omitted events supply red
+  evidence for already-correct production behaviour. Restore all controls
+  before accepting snapshots or committing.
+
+## Artefacts and notes
+
+Wyvern evidence is exchanged through context pack `pk_f6y4e54i`; this document
+contains the durable facts needed without that temporary pack. Firecrawl
+research on 30 November 2026 confirmed the relevant external interfaces:
+
+- [Trybuild pass tests](https://docs.rs/trybuild/latest/trybuild/#pass-tests)
+  compile the fixture and execute `main`, which must not panic.
+- [Googletest test attribute](https://docs.rs/googletest/latest/googletest/attr.test.html)
+  documents `#[rstest]` above `#[googletest::test]` for composition. Use that
+  form where a test needs non-fatal expectations; verify against the lockfile.
+- [Insta settings](https://insta.rs/docs/settings/) supports per-test settings;
+  keep normalization local and review actual captured output before approval.
+
+Record commands, candidate hashes, concise results, snapshot review decisions,
+and seeded-fault rejection in this section during execution. Do not preserve
+raw credentials, private paths, or arbitrary environmental output in snapshots.
+
+## Idempotence and recovery
+
+Rerun focused tests without regenerating accepted snapshots. Review `.snap.new`
+files manually; accept only intended output and remove rejected artefacts. Save
+the exact pre-control file contents before fault injection, restore only those
+owned changes, and verify the diff before gates. Do not use blanket `git reset`
+or discard another agent's edits. Never kill unrelated processes. If a gate
+fails, retain its log and repair the named cause; do not claim a queued,
+partial, or historical run as evidence for the current candidate.
+
+## Outcomes & retrospective
+
+Planning and expert review are complete. No implementation milestone is
+authorized or complete. The intended outcome is test evidence for the three
+remaining harness gaps, with the existing lifecycle and extractable crate
+boundary preserved.
+
+## Revision note
+
+Initial draft, 30 November 2026: recorded the surveyed baseline, independent
+contracts, finite verification strategy, implementation plateaus, and approval
+boundary. Documentation validation passed; publication follows the final
+revision checks.
+
+Review revision, 30 November 2026: Telefono and Pandalump required active
+macro-code evidence and a subscriber around the full lifecycle. Wafflecat's
+test-local decorator replaces direct generated-function calls, avoiding hidden
+outline parameters; a dedicated executable remains the stronger but larger
+fallback. Doggylump and Buzzy Bee required byte bounds during reading, a
+cleanup-inclusive deadline, abnormal-exit rejection, and deterministic timeout
+tests. Dinolump required fail-fast gate scripts and a complete artefact budget;
+the initial code-path allowance is now 18, based on the inventory above.
+
+The panel's pre-mortem identified two likely false successes: zero selected
+tests after an upstream naming change, and a cleanup timeout that never reaps
+the child. Exact execution witnesses and negative controls address the first;
+owned-child cleanup tests and explicit capture failure address the second. The
+resulting verdict is proceed with the documented feasibility gate, subject to
+user approval. No implementation is authorized by this review.
