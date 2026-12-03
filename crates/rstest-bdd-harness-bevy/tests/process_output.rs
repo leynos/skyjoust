@@ -19,6 +19,8 @@ mod capture;
 mod child;
 #[path = "process_output/cleanup.rs"]
 mod cleanup;
+#[path = "process_output/completion.rs"]
+mod completion;
 #[path = "process_output/diagnostics.rs"]
 mod diagnostics;
 #[path = "process_output/expectations.rs"]

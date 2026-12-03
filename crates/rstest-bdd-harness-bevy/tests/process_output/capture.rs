@@ -161,14 +161,33 @@ pub(crate) fn decode_stream(
     String::from_utf8(buffer).map_err(|_| CaptureError::InvalidUtf8 { stream })
 }
 
+/// The reader to start and its optional readiness signal.
+pub(crate) struct ReaderSpec {
+    pub(crate) stream: Stream,
+    pub(crate) ready: Option<(String, Sender<()>)>,
+    /// Test-only override used to force a deterministic spawn failure.
+    pub(crate) stack: Option<usize>,
+}
+
 /// Starts one reader thread that reports its stream exactly once.
+///
+/// Uses the fallible builder so a failed spawn is an error, never a panic
+/// that would strand the already-owned child or the other reader.
 pub(crate) fn spawn_reader<P: Read + Send + 'static>(
-    stream: Stream,
+    spec: ReaderSpec,
     pipe: Option<P>,
     sender: Sender<ReaderMessage>,
-    ready: Option<(String, Sender<()>)>,
-) -> thread::JoinHandle<()> {
-    thread::spawn(move || {
+) -> io::Result<thread::JoinHandle<()>> {
+    let ReaderSpec {
+        stream,
+        ready,
+        stack,
+    } = spec;
+    let mut builder = thread::Builder::new().name(format!("capture-{stream}"));
+    if let Some(size) = stack {
+        builder = builder.stack_size(size);
+    }
+    builder.spawn(move || {
         let result = pipe.map_or_else(
             || {
                 Err(StreamError::Io(io::Error::other(format!(
@@ -177,7 +196,7 @@ pub(crate) fn spawn_reader<P: Read + Send + 'static>(
             },
             |stream_pipe| read_bounded(stream_pipe, ready.as_ref()),
         );
-        drop(sender.send((stream, result)));
+        let _sent = sender.send((stream, result));
     })
 }
 
