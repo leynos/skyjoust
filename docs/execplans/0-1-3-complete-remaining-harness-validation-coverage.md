@@ -787,7 +787,7 @@ claimed.
   setting relative to the parent test module.
 - D8 (2026-12-03, amended by all post-assessment repairs): tolerance exception
   — the code/fixture line and path allowances are exceeded. Final measurement
-  against `eeeb4ba`, excluding `docs/execplans/`: 3,389 code and fixture lines
+  against `eeeb4ba`, excluding `docs/execplans/`: 3,417 code and fixture lines
   across 23 paths, against the 1,000-line and 18-path limits. Configuration is
   4 lines across 2 paths (within 120/2), and documentation is 173 lines across
   6 paths (within 300/6). The inventory needs eleven process-support modules

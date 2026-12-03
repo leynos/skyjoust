@@ -22,6 +22,8 @@ use super::{
     cleanup::{OwnedChild, Readers},
     completion::{
         CleanupContext,
+        UnwindInjection,
+        UnwindWitness,
         finish_child,
         finish_exited,
         finish_spawn_error,
@@ -128,26 +130,6 @@ fn apply_injection(injection: Injection) {
         Injection::Panic,
         "injected unwind with owned child"
     );
-}
-
-/// Test-only unwind instrumentation.
-pub(crate) struct UnwindInjection {
-    pub(crate) witness: Option<mpsc::Sender<UnwindWitness>>,
-    pub(crate) fail_cleanup: bool,
-}
-
-/// Independent evidence that unwind cleanup reaped the child and readers.
-#[derive(Debug)]
-pub(crate) struct UnwindWitness {
-    pub(crate) reaped: bool,
-    pub(crate) reported: [bool; 2],
-    pub(crate) cleanup_injected: bool,
-}
-
-impl UnwindWitness {
-    pub(crate) fn stdout_reported(&self) -> bool { self.reported.first().copied().unwrap_or(false) }
-
-    pub(crate) fn stderr_reported(&self) -> bool { self.reported.get(1).copied().unwrap_or(false) }
 }
 
 #[derive(Default)]
@@ -260,6 +242,9 @@ fn run_caught(
                             finished.captured.stdout.is_some(),
                             finished.captured.stderr.is_some(),
                         ],
+                        unjoined: finished.joined.unjoined.len(),
+                        panicked: finished.joined.panicked.len(),
+                        reader_failed: finished.reader.is_some(),
                         cleanup_injected: injection.fail_cleanup,
                     };
                     let _sent = sender.send(witness);

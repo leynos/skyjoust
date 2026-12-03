@@ -9,6 +9,7 @@ use std::{
     any::Any,
     panic::resume_unwind,
     process::ExitStatus,
+    sync::mpsc,
     time::{Duration, Instant},
 };
 
@@ -17,6 +18,29 @@ use super::{
     cleanup::{CaptureError, CleanupFailure, JoinOutcome, OwnedChild, Readers, Reaped},
     runner::{CLEANUP_BUDGET, TOTAL_BUDGET},
 };
+
+/// Test-only unwind instrumentation.
+pub(crate) struct UnwindInjection {
+    pub(crate) witness: Option<mpsc::Sender<UnwindWitness>>,
+    pub(crate) fail_cleanup: bool,
+}
+
+/// Independent evidence that unwind cleanup reaped the child and readers.
+#[derive(Debug)]
+pub(crate) struct UnwindWitness {
+    pub(crate) reaped: bool,
+    pub(crate) reported: [bool; 2],
+    pub(crate) unjoined: usize,
+    pub(crate) panicked: usize,
+    pub(crate) reader_failed: bool,
+    pub(crate) cleanup_injected: bool,
+}
+
+impl UnwindWitness {
+    pub(crate) fn stdout_reported(&self) -> bool { self.reported.first().copied().unwrap_or(false) }
+
+    pub(crate) fn stderr_reported(&self) -> bool { self.reported.get(1).copied().unwrap_or(false) }
+}
 
 /// The owned resources needed after a child exits or fails.
 pub(crate) struct CleanupContext<'a> {
@@ -182,11 +206,11 @@ mod tests {
         time::{Duration, Instant},
     };
 
+    use super::UnwindInjection;
     use crate::{
         cleanup::CaptureError,
         runner::{
             Stream,
-            UnwindInjection,
             remaining_budget,
             run_child_with_injected_panic,
             run_child_with_spawn_failure,
@@ -227,6 +251,10 @@ mod tests {
             message.contains("injected unwind with owned child"),
             "the original panic message must survive cleanup, got {message:?}",
         );
+        assert!(
+            !message.contains("cleanup also failed"),
+            "the success path must not compose a cleanup failure, got {message:?}",
+        );
         let witness = witness_rx
             .recv_timeout(Duration::from_secs(5))
             .expect("cleanup reports an independent witness");
@@ -238,6 +266,15 @@ mod tests {
         assert!(
             witness.stderr_reported(),
             "unwind cleanup must complete the stderr reader",
+        );
+        assert_eq!(
+            (witness.unjoined, witness.panicked),
+            (0, 0),
+            "both readers must join successfully",
+        );
+        assert!(
+            !witness.reader_failed,
+            "reader completion must not report a failure",
         );
         assert!(
             started.elapsed() < Duration::from_secs(10),
@@ -277,6 +314,10 @@ mod tests {
         assert!(
             witness.cleanup_injected,
             "the witness must identify the injected cleanup failure",
+        );
+        assert!(
+            witness.unjoined > 0,
+            "the injected failure must appear as an unjoined reader",
         );
     }
 
