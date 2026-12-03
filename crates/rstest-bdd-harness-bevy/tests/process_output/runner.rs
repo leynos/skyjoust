@@ -2,25 +2,31 @@
 //!
 //! The diagnostics under test come from a real test process, so the parent
 //! spawns its own compiled test binary and captures both pipes. This module
-//! owns only process mechanics: spawn, concurrent draining, an independent
-//! byte bound per stream, a deadline, and termination and reaping of the owned
-//! child on every failure path. It parses no test output.
+//! owns the orchestration: spawn, concurrent draining, an independent byte
+//! bound per stream, a deadline, bounded termination and reaping, reader
+//! joining, and composition of the original failure with any cleanup failure.
+//! It parses no test output.
 
 use std::{
     fmt,
     io::{self, Read},
     path::Path,
-    process::{Child, Command, ExitStatus, Stdio},
+    process::ExitStatus,
     sync::mpsc::{self, Receiver, Sender},
     thread,
     time::{Duration, Instant},
 };
+
+pub(crate) use super::cleanup::{CaptureError, CapturedStreams};
+use super::cleanup::{CleanupFailure, JoinOutcome, OwnedChild, Readers, Reaped};
 
 pub(crate) const STREAM_LIMIT: usize = 1024 * 1024;
 /// Deadline for one child run before it is terminated.
 pub(crate) const CHILD_DEADLINE: Duration = Duration::from_secs(25);
 /// Total budget covering execution, termination, reaping, and readers.
 pub(crate) const TOTAL_BUDGET: Duration = Duration::from_secs(30);
+/// Time reserved for termination, reaping, and reader completion.
+pub(crate) const CLEANUP_BUDGET: Duration = Duration::from_secs(5);
 
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
 
@@ -31,6 +37,16 @@ pub(crate) enum Stream {
     Stdout,
     /// Standard error.
     Stderr,
+}
+
+impl Stream {
+    /// The index of this stream in the two-element report arrays.
+    pub(crate) const fn index(self) -> usize {
+        match self {
+            Self::Stdout => 0,
+            Self::Stderr => 1,
+        }
+    }
 }
 
 impl fmt::Display for Stream {
@@ -53,78 +69,6 @@ pub(crate) struct Capture {
     pub(crate) stderr: String,
 }
 
-/// A child run that cannot supply usable evidence.
-#[derive(Debug)]
-pub(crate) enum CaptureError {
-    Spawn(io::Error),
-    Wait(io::Error),
-    Read {
-        stream: Stream,
-        source: io::Error,
-    },
-    Overflow {
-        stream: Stream,
-        limit: usize,
-    },
-    InvalidUtf8 {
-        stream: Stream,
-    },
-    Timeout {
-        deadline: Duration,
-        reaped: ExitStatus,
-    },
-    ReaderCompletion {
-        remaining: Duration,
-    },
-    Terminate(io::Error),
-}
-
-impl fmt::Display for CaptureError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Spawn(error) => write!(formatter, "the child could not be spawned: {error}"),
-            Self::Wait(error) => write!(formatter, "waiting for the child failed: {error}"),
-            Self::Read { stream, source } => {
-                write!(formatter, "reading the child's {stream} failed: {source}")
-            }
-            Self::Overflow { stream, limit } => {
-                write!(
-                    formatter,
-                    "the child's {stream} exceeded the {limit}-byte limit"
-                )
-            }
-            Self::InvalidUtf8 { stream } => {
-                write!(formatter, "the child's {stream} was not valid UTF-8")
-            }
-            Self::Timeout { deadline, .. } => {
-                write!(formatter, "the child exceeded its {deadline:?} deadline")
-            }
-            Self::ReaderCompletion { remaining } => write!(
-                formatter,
-                "a reader did not complete within the remaining {remaining:?}"
-            ),
-            Self::Terminate(error) => {
-                write!(
-                    formatter,
-                    "terminating or reaping the child failed: {error}"
-                )
-            }
-        }
-    }
-}
-
-impl std::error::Error for CaptureError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Spawn(error) | Self::Wait(error) | Self::Read { source: error, .. } => {
-                Some(error)
-            }
-            Self::Terminate(error) => Some(error),
-            _ => None,
-        }
-    }
-}
-
 type ReaderMessage = (Stream, Result<Vec<u8>, StreamError>);
 
 /// Why a stream reader stopped before reporting a complete stream.
@@ -143,67 +87,13 @@ impl StreamError {
     }
 }
 
-/// An owned child that is terminated and reaped if dropped unreaped.
-struct OwnedChild {
-    child: Child,
-    status: Option<ExitStatus>,
-}
-
-impl OwnedChild {
-    fn spawn(exe: &Path, args: &[&str]) -> Result<Self, CaptureError> {
-        let mut command = Command::new(exe);
-        command
-            .args(args)
-            .env("RUST_BACKTRACE", "0")
-            .env("NO_COLOR", "1")
-            .env("CLICOLOR", "0")
-            .env("CARGO_TERM_COLOR", "never")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let child = command.spawn().map_err(CaptureError::Spawn)?;
-        Ok(Self {
-            child,
-            status: None,
-        })
-    }
-
-    fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
-        let status = self.child.try_wait()?;
-        if let Some(exited) = status {
-            self.status = Some(exited);
-        }
-        Ok(status)
-    }
-
-    fn kill_and_reap(&mut self) -> io::Result<ExitStatus> {
-        if let Some(status) = self.status {
-            return Ok(status);
-        }
-        // A kill error is harmless once the wait succeeds: the wait proves the
-        // child is reaped, including when it had already exited.
-        drop(self.child.kill());
-        let status = self.child.wait()?;
-        self.status = Some(status);
-        Ok(status)
-    }
-}
-
-impl Drop for OwnedChild {
-    fn drop(&mut self) {
-        if self.status.is_none() {
-            drop(self.child.kill());
-            drop(self.child.wait());
-        }
-    }
-}
-
-/// Reader threads and the streams they have reported.
+/// Reports received from the two reader threads.
 struct CaptureState {
     receiver: Receiver<ReaderMessage>,
     stdout: Option<Vec<u8>>,
     stderr: Option<Vec<u8>>,
     reports: usize,
+    reported: [bool; 2],
 }
 
 impl CaptureState {
@@ -213,6 +103,7 @@ impl CaptureState {
             stdout: None,
             stderr: None,
             reports: 0,
+            reported: [false, false],
         }
     }
 
@@ -220,6 +111,13 @@ impl CaptureState {
         match stream {
             Stream::Stdout => self.stdout = Some(bytes),
             Stream::Stderr => self.stderr = Some(bytes),
+        }
+        self.mark_reported(stream);
+    }
+
+    fn mark_reported(&mut self, stream: Stream) {
+        if let Some(slot) = self.reported.get_mut(stream.index()) {
+            *slot = true;
         }
     }
 
@@ -238,6 +136,7 @@ impl CaptureState {
         result: Result<Vec<u8>, StreamError>,
     ) -> Option<CaptureError> {
         self.reports += 1;
+        self.mark_reported(stream);
         match result {
             Ok(bytes) => {
                 self.insert(stream, bytes);
@@ -256,15 +155,25 @@ impl CaptureState {
             let Ok((stream, result)) = self.receiver.recv_timeout(remaining) else {
                 return Err(CaptureError::ReaderCompletion { remaining });
             };
-            self.insert(stream, result.map_err(|error| error.into_capture(stream))?);
             self.reports += 1;
+            self.mark_reported(stream);
+            self.insert(stream, result.map_err(|error| error.into_capture(stream))?);
         }
         Ok(())
     }
 
-    fn decode(self, status: ExitStatus) -> Result<Capture, CaptureError> {
-        let stdout = decode_stream(Stream::Stdout, self.stdout)?;
-        let stderr = decode_stream(Stream::Stderr, self.stderr)?;
+    const fn reported(&self) -> [bool; 2] { self.reported }
+
+    const fn take_streams(&mut self) -> CapturedStreams {
+        CapturedStreams {
+            stdout: self.stdout.take(),
+            stderr: self.stderr.take(),
+        }
+    }
+
+    fn decode(&mut self, status: ExitStatus) -> Result<Capture, CaptureError> {
+        let stdout = decode_stream(Stream::Stdout, self.stdout.take())?;
+        let stderr = decode_stream(Stream::Stderr, self.stderr.take())?;
         Ok(Capture {
             status,
             stdout,
@@ -299,35 +208,130 @@ pub(crate) fn run_child(
     deadline: Duration,
 ) -> Result<Capture, CaptureError> {
     let started = Instant::now();
-    let mut child = OwnedChild::spawn(exe, args)?;
+    let mut child = OwnedChild::spawn(exe, args).map_err(CaptureError::Spawn)?;
     let (sender, receiver) = mpsc::channel();
-    spawn_reader(Stream::Stdout, child.child.stdout.take(), sender.clone());
-    spawn_reader(Stream::Stderr, child.child.stderr.take(), sender);
+    let stdout = child.take_stdout();
+    let stderr = child.take_stderr();
+    let mut readers = Readers::new(
+        spawn_reader(Stream::Stdout, stdout, sender.clone()),
+        spawn_reader(Stream::Stderr, stderr, sender),
+    );
     let mut state = CaptureState::new(receiver);
-    match wait_for_child(&mut child, &mut state, started, deadline)? {
-        ChildOutcome::Exited(status) => {
-            state.complete(started)?;
-            state.decode(status)
+    let outcome = wait_for_child(&mut child, &mut state, started, deadline);
+    let mut context = CleanupContext {
+        child: &mut child,
+        state: &mut state,
+        readers: &mut readers,
+        started,
+    };
+    match outcome {
+        Ok(ChildOutcome::Exited(status)) => finish_exited(&mut context, status),
+        Ok(ChildOutcome::ReaderFailed(original)) | Err(original) => {
+            finish_with_original(&mut context, original)
         }
-        ChildOutcome::ReaderFailed(failure) => {
-            finish_with_error(&mut child, &mut state, started, |_reaped| failure)
-        }
-        ChildOutcome::TimedOut => finish_with_error(&mut child, &mut state, started, |reaped| {
-            CaptureError::Timeout { deadline, reaped }
-        }),
+        Ok(ChildOutcome::TimedOut) => finish_timeout(&mut context, deadline),
     }
 }
 
-/// Terminates and reaps the child, then surfaces the chosen failure.
-fn finish_with_error(
-    child: &mut OwnedChild,
-    state: &mut CaptureState,
+/// The owned resources needed after a child exits or fails.
+struct CleanupContext<'a> {
+    child: &'a mut OwnedChild,
+    state: &'a mut CaptureState,
+    readers: &'a mut Readers,
     started: Instant,
-    make_error: impl FnOnce(ExitStatus) -> CaptureError,
+}
+
+/// State gathered after a failure, before the original error is composed.
+struct Finished {
+    reaped: Reaped,
+    captured: Box<CapturedStreams>,
+    reader: Option<Box<CaptureError>>,
+    joined: JoinOutcome,
+}
+
+/// Terminates and reaps the child, completes readers, and joins them.
+fn finish_child(context: &mut CleanupContext<'_>) -> Finished {
+    let budget = CLEANUP_BUDGET.min(TOTAL_BUDGET.saturating_sub(context.started.elapsed()));
+    let reaped = context.child.kill_and_reap(budget);
+    let reader = context.state.complete(context.started).err().map(Box::new);
+    let reported = context.state.reported();
+    let joined = context.readers.join(reported);
+    let captured = Box::new(context.state.take_streams());
+    Finished {
+        reaped,
+        captured,
+        reader,
+        joined,
+    }
+}
+
+/// Completes cleanup after a known failure and preserves that failure.
+fn finish_with_original(
+    context: &mut CleanupContext<'_>,
+    original: CaptureError,
 ) -> Result<Capture, CaptureError> {
-    let reaped = child.kill_and_reap().map_err(CaptureError::Terminate)?;
-    state.complete(started)?;
-    Err(make_error(reaped))
+    let finished = finish_child(context);
+    let Reaped { failure, .. } = finished.reaped;
+    fold_cleanup(original, failure, finished.joined, finished.reader)
+}
+
+/// Completes cleanup after a deadline and reports the captured readiness data.
+fn finish_timeout(
+    context: &mut CleanupContext<'_>,
+    deadline: Duration,
+) -> Result<Capture, CaptureError> {
+    let finished = finish_child(context);
+    let Reaped { status, failure } = finished.reaped;
+    let original = CaptureError::Timeout {
+        deadline,
+        reaped: status,
+        captured: finished.captured,
+    };
+    fold_cleanup(original, failure, finished.joined, finished.reader)
+}
+
+/// Handles a child that exited on its own; only readers need completion.
+fn finish_exited(
+    context: &mut CleanupContext<'_>,
+    status: ExitStatus,
+) -> Result<Capture, CaptureError> {
+    let reader = context.state.complete(context.started).err().map(Box::new);
+    let reported = context.state.reported();
+    let joined = context.readers.join(reported);
+    let cleanup = CleanupFailure::default();
+    if let Some(error) = reader {
+        return fold_cleanup(*error, cleanup, joined, None);
+    }
+    if !joined.unjoined.is_empty() || !joined.panicked.is_empty() {
+        let original = joined.panicked.first().copied().map_or(
+            CaptureError::ReaderCompletion {
+                remaining: Duration::ZERO,
+            },
+            |stream| CaptureError::ReaderPanicked { stream },
+        );
+        return fold_cleanup(original, cleanup, joined, None);
+    }
+    context.state.decode(status)
+}
+
+/// Folds join failures into the cleanup report and composes the final error.
+fn fold_cleanup(
+    original: CaptureError,
+    mut cleanup: CleanupFailure,
+    joined: JoinOutcome,
+    reader: Option<Box<CaptureError>>,
+) -> Result<Capture, CaptureError> {
+    cleanup.unjoined = joined.unjoined;
+    cleanup.panicked = joined.panicked;
+    if cleanup.is_empty() && reader.is_none() {
+        Err(original)
+    } else {
+        Err(CaptureError::Cleanup {
+            original: Box::new(original),
+            cleanup,
+            reader,
+        })
+    }
 }
 
 /// Polls the child until it exits, fails a stream, or exceeds its deadline.
@@ -354,7 +358,7 @@ fn spawn_reader<P: Read + Send + 'static>(
     stream: Stream,
     pipe: Option<P>,
     sender: Sender<ReaderMessage>,
-) {
+) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         let result = pipe.map_or_else(
             || {
@@ -365,7 +369,7 @@ fn spawn_reader<P: Read + Send + 'static>(
             read_bounded,
         );
         drop(sender.send((stream, result)));
-    });
+    })
 }
 
 /// Reads `pipe` until EOF, rejecting output beyond the retained byte bound.
