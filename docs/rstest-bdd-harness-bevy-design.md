@@ -251,6 +251,19 @@ and `src/harness.rs` owns only lifecycle tags and the `panic_any` re-raise, so
 `run` contains no `panic!` or `assert!` and never inspects a payload, error, or
 metadata value.
 
+Roadmap `0.1.3` adds process-level evidence for this contract.
+`tests/process_output.rs` runs `#[ignore]`d child scenarios in the compiled
+test binary with libtest's `--ignored --exact --nocapture --test-threads=1`
+selection, captures standard error and a thread-scoped tracing recording, and
+snapshots a bounded, normalized panic region and the harness event stream
+separately. The snapshots retain the phase, feature path, one-based declaration
+line, quoted scenario name, failing step index, and payload. They drop libtest
+timing and summaries, backtrace hints, and the unstable panic source location.
+A child that selects no test, panics without the crate prefix, or reports a
+capture failure is rejected before any snapshot applies. The evidence proves
+this crate's integration with the pinned formatting; it does not prove the
+internals of Rust unwinding, libtest, or Bevy.
+
 ```mermaid
 sequenceDiagram
     participant Test as ScenarioTest
@@ -309,6 +322,15 @@ documented as a forward-compatible marker. Scenario crates using this
 third-party harness must keep a direct development dependency on
 `rstest-bdd-harness` while the macro uses the base harness API path for
 non-first-party harnesses.
+
+Roadmap `0.1.3` adds `tests/ui/harness_alias.rs`, a `trybuild` pass fixture
+that selects `TestBevyHarness = BevyHarness<AliasProfile>` through the real
+`#[scenario(harness = ...)]` argument. Because `trybuild` builds a binary
+rather than a test target, the generated test function is test-gated and
+dormant; the macro's sibling trait assertion is the active check, and it
+rejects an alias that does not implement `HarnessAdapter + Default`. The full
+invocation for an alias compiles and runs at runtime in
+`tests/headless_scenario.rs`.
 
 ## 8. Downstream usage
 
@@ -421,9 +443,10 @@ Skyjoust gameplay:
   increments it after `scenario.update()`;
 - macro-shape coverage with `trybuild` proving that a type alias implementing
   `HarnessAdapter + Default` works under
-  `#[scenario(harness = TestBevyHarness)]` — delivered by roadmap `0.1.3`; the
-  `0.1.2` public API ships no compile-time contract, and the alias is exercised
-  at runtime by `tests/headless_scenario.rs`;
+  `#[scenario(harness = TestBevyHarness)]` — delivered by roadmap `0.1.3` in
+  `tests/ui/harness_alias.rs`. The pass fixture checks macro expansion and the
+  generated trait assertion; the runtime invocation for an alias is exercised by
+  `tests/headless_scenario.rs`;
 - compile-pass and compile-fail `trybuild` fixtures for the `rstest-bdd`
   attribute-macro contract exercised by this crate's scenario tests, including
   checked diagnostics for representative invalid declarations;
@@ -435,7 +458,9 @@ Skyjoust gameplay:
   task contract requires it, not because it is load-bearing; the earlier beta3
   result is historical;
 - panic diagnostic coverage proving feature path, scenario name, and scenario
-  line survive the unwind path.
+  line survive the unwind path — delivered by roadmap `0.1.3` at process level
+  through `tests/process_output.rs`, with separate standard-error and tracing
+  snapshots and outline-row cases.
 
 Skyjoust-specific smoke coverage should wait until the first runtime state
 resources exist. That smoke profile should assert the presence of state graph

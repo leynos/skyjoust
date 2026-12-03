@@ -222,8 +222,12 @@ rstest-bdd-harness-bevy = { path = "crates/rstest-bdd-harness-bevy" }
 The crate supports Bevy `0.20.1`. Select the default minimal profile with
 `harness = BevyHarness`, or a downstream profile through a type alias such as
 `type GameHarness = BevyHarness<GameProfile>;`. A scenario step requests the
-shared application through the reserved harness-context fixture. The consuming
-package supplies the feature file: create
+shared application through the reserved harness-context fixture. If a step
+fails, the harness re-raises a phase-tagged message naming the feature,
+declaration line, and scenario through the panic hook, so it appears on
+standard error under `cargo test` and `cargo nextest`. A cleanup failure after
+a step panic is recorded as a `tracing` error event and never replaces that
+primary failure. The consuming package supplies the feature file: create
 `tests/features/bevy_scenario.feature` with the scenario this example binds
 (the repository's copy is
 `crates/rstest-bdd-harness-bevy/tests/features/bevy_scenario.feature`), where

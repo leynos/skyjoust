@@ -573,7 +573,20 @@ require a recorded decision and explicit approval.
   nextest tests, 10 intentional ignored child-fixture skips, 2/2 macro-UI
   cases, 27 doctests), markdownlint (5 s; zero errors over 40 files), and nixie
   (1 s). Logs: `/tmp/skyjoust-013-ep-m3-*.out`.
-- [ ] EP-M4 documentation, roadmap, and final acceptance completed.
+- [x] (2026-12-03) EP-M4 documentation and roadmap: updated design §§6, 7,
+  and 10; added developers' guide §2.2 covering child selection, the frame
+  boundary, capture bounds, normalization, snapshot regeneration, and seeded
+  controls; updated the repository layout and contents index; clarified the
+  users' guide failure guarantee; and marked roadmap `0.1.3` complete. The
+  installed `mapsplice 0.1.0` rejects this roadmap's phase-zero anchors, so the
+  roadmap edit was applied structurally by hand following the existing
+  completed-item convention (D9). The final six-gate run passed on the frozen
+  tree: check-fmt (2 s), lint including Clippy and Whitaker (463 s), typecheck
+  (9 s), test (257 s; 475/475 nextest tests, 10 intentional ignored-child
+  skips, 2/2 macro-UI cases, 27 doctests), markdownlint (4 s; zero errors over
+  40 files), and nixie (<1 s). Logs: `/tmp/skyjoust-013-final-*.out`. Local
+  acceptance is complete; hosted CI, review, and merge belong to
+  `pr-babysitting`.
 
 ## Surprises & discoveries
 
@@ -657,6 +670,25 @@ claimed.
   leading newline keeps the fixture-owned boundary intact without scanning
   mid-line. Snapshots live under `tests/snapshots` via an insta `snapshot_path`
   setting relative to the parent test module.
+- D8 (2026-12-03): tolerance exception — the code/fixture line allowance is
+  exceeded. Final measurement against `eeeb4ba`, excluding `docs/execplans/`:
+  1,924 code and fixture lines across exactly 18 paths, against the 1,000-line
+  limit. Configuration is 2 lines across 2 paths (within 120/2), and
+  documentation is 108 lines across 6 paths (within 300/6). The inventory
+  matches the plan's expected shape except that the process support needed five
+  modules rather than three (`child`, `diagnostics`, `runner`, `runner_tests`,
+  and `tests`) to stay under the 400-line file limit; the total path count is
+  exactly 18, including the eight snapshots. The 1,000-line estimate did not
+  cover the mandated bounded runner, strict frame protocol, recording
+  decorator, six child bindings, seeded controls, and eight snapshots. No
+  runtime source, CI, or macro change is involved beyond the cap-std
+  dev-dependency recorded in D6. This is recorded for maintainer review in PR
+  229 and is not a request to raise the budget further.
+- D9 (2026-12-03): `mapsplice 0.1.0` rejects phase-zero anchors; both `0.1.1`
+  and `0.1.3` fail with `invalid roadmap anchor`. The roadmap `0.1.3` task was
+  therefore checked and annotated by a direct structural edit matching the
+  existing completed-item convention. No numbering, dependency reference, or
+  other roadmap task changed.
 
 ## Artefacts and notes
 
@@ -676,6 +708,43 @@ Record commands, candidate hashes, concise results, snapshot review decisions,
 and seeded-fault rejection in this section during execution. Do not preserve
 raw credentials, private paths, or arbitrary environmental output in snapshots.
 
+### Execution evidence
+
+Baseline candidate `e8ba686`, tree `3987712d649062f6946311991f17e87822721c1f`.
+Milestone commits: `a215c89` (EP-M1), `66814ac` (EP-M2), `1111593` (EP-M3), and
+the EP-M4 commit that records this section.
+
+- Baseline gates: `/tmp/skyjoust-013-baseline-e8ba686-*.out` (passing runs
+  `-lint-2.out` and `-test-2.out`).
+- EP-M1 gates: `/tmp/skyjoust-013-ep-m1-r3-*.out`; alias pass case and the
+  `u32` E0277 control in `/tmp/skyjoust-013-ep-m1-*`.
+- EP-M2 gates: `/tmp/skyjoust-013-ep-m2-r3-*.out`; `--list --ignored` probe
+  `/tmp/skyjoust-013-ep-m2-list-3.out`; snapshot and determinism logs
+  `/tmp/skyjoust-013-ep-m2-snapshots-4.out` and
+  `/tmp/skyjoust-013-ep-m2-determinism-*.out`; seeded controls
+  `/tmp/skyjoust-013-ep-m2-seeded-*.out`.
+- EP-M3 gates: `/tmp/skyjoust-013-ep-m3-*.out`; outline inventory
+  `/tmp/skyjoust-013-ep-m3-list-2.out`; wrong-row control
+  `/tmp/skyjoust-013-ep-m3-wrong-row-*.out`.
+- Snapshot review: eight files under
+  `crates/rstest-bdd-harness-bevy/tests/snapshots/` were reviewed and accepted;
+  no `.snap.new` remained. They retain phase, feature path and line, scenario
+  name, step index, row marker, and cleanup failures, and normalize only the
+  panic source location, the numeric thread identifier, and line endings.
+- Seeded-fault rejection: the bad alias failed with E0277; removing the
+  harness cleanup-error record failed the cleanup tracing assertion (2 events
+  expected, 1 observed); omitting the recorder's `phase` field failed both
+  semantic panic checks; the wrong outline-row marker failed as intended. Each
+  file was restored byte-for-byte and the suite returned green.
+- Host notes: compilation admission was heavily queued throughout, and a
+  rust-analyzer `cargo check` held this worktree's target-directory lock for
+  about 20 minutes during the baseline. The worktree's `target/` directory was
+  also removed externally once mid-implementation; no gate evidence from the
+  removed build is claimed, and every cited gate ran after a fresh build.
+- Final gates `/tmp/skyjoust-013-final-*.out`: check-fmt 2 s, lint 463 s
+  (Clippy and Whitaker clean), typecheck 9 s, test 257 s (475/475, 10 skipped,
+  27 doctests), markdownlint 4 s, nixie <1 s.
+
 ## Idempotence and recovery
 
 Rerun focused tests without regenerating accepted snapshots. Review `.snap.new`
@@ -688,10 +757,22 @@ partial, or historical run as evidence for the current candidate.
 
 ## Outcomes & retrospective
 
-Planning and expert review are complete. No implementation milestone is
-authorized or complete. The intended outcome is test evidence for the three
-remaining harness gaps, with the existing lifecycle and extractable crate
-boundary preserved.
+All four milestones are implemented and gated. `REQ-ALIAS` is discharged by the
+`trybuild` alias pass fixture and its E0277 negative control; `REQ-OUTPUT` by
+the bounded process capture and the separate standard-error and tracing
+snapshots; `REQ-OUTLINE` by two distinct outline rows, their snapshots, the
+cleanup-error variant, and the success witness; and `REQ-BOUNDARY` by the
+unchanged extraction tests and a suite that still passes. `INV-ALIAS`,
+`INV-OUTPUT`, `INV-CLEANUP`, `INV-ROWS`, and `INV-CAPTURE` have the evidence
+described above, including seeded-fault rejection and deterministic double runs.
+
+Limitations: `trybuild` builds pass fixtures as binaries, so the alias
+fixture's active check is the macro-generated trait assertion rather than the
+dormant invocation body (D5); the six- and ten-item ignored-child skip counts
+in the process suites are intentional; and the code/fixture line allowance is
+exceeded as recorded in D8. Hosted CI, hosted CodeRabbit assessments, and PR
+acceptance are not established by these local results and remain with
+`pr-babysitting`.
 
 ## Revision note
 
@@ -715,3 +796,9 @@ the child. Exact execution witnesses and negative controls address the first;
 owned-child cleanup tests and explicit capture failure address the second. The
 resulting verdict is proceed with the documented feasibility gate, subject to
 user approval. No implementation is authorized by this review.
+
+Implementation revision, 3 December 2026: implemented EP-M1 to EP-M4 on the
+approved branch, recorded the trybuild/dormancy and libtest framing findings,
+the cap-std configuration adjustment, the tolerance exception, and the
+mapsplice phase-zero limitation, and left hosted delivery to PR 229's
+babysitting workflow.

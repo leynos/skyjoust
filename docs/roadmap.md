@@ -109,7 +109,7 @@ informs later runtime testing in Phase 1. See
     `docs/execplans/0-1-2-bevy-harness-public-api.md`. The item is checked for
     implementation completion, not PR acceptance; hosted CI and review remain
     pending.
-- [ ] 0.1.3. Complete the remaining harness validation coverage.
+- [x] 0.1.3. Complete the remaining harness validation coverage.
   - Requires 0.1.2.
   - Add a `trybuild` compile-pass fixture for a harness type alias,
     process-level standard-error and tracing-output snapshots, and broader
@@ -119,6 +119,11 @@ informs later runtime testing in Phase 1. See
   - See `docs/rstest-bdd-harness-bevy-design.md` §§6, 7, and 10.
   - Success: the remaining macro-shape and process-output contracts are proven
     without depending on Skyjoust runtime modules.
+  - Implementation is complete and the local commit gates pass; the acceptance
+    evidence is recorded in
+    `docs/execplans/0-1-3-complete-remaining-harness-validation-coverage.md`.
+    The item is checked for implementation completion, not PR acceptance;
+    hosted CI and review remain pending.
 - [ ] 0.1.4. Add the Skyjoust smoke profile once runtime resources exist.
   - Requires 0.1.3 and 1.3.1.
   - Define `SkyjoustBevyProfile` outside the reusable harness crate.
