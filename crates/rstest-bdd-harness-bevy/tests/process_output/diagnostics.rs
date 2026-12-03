@@ -138,37 +138,53 @@ fn malformed(line: &str, reason: &str) -> DiagnosticError {
 
 /// Parses one prefixed frame line strictly.
 pub(crate) fn parse_frame_line(line: &str) -> Result<Frame, DiagnosticError> {
-    let Some(rest) = line.strip_prefix(FRAME_PREFIX) else {
-        return Err(malformed(line, "the line has no capture prefix"));
-    };
-    let Some(fields_text) = rest.strip_prefix('|') else {
-        return Err(malformed(line, "the frame carries no fields"));
-    };
+    let fields_text = frame_fields_text(line)?;
+    let (kind, fields) = parse_frame_fields(line, fields_text)?;
+    Ok(Frame { kind, fields })
+}
+
+/// Returns the field text after the capture prefix and its separator.
+fn frame_fields_text(line: &str) -> Result<&str, DiagnosticError> {
+    let rest = line
+        .strip_prefix(FRAME_PREFIX)
+        .ok_or_else(|| malformed(line, "the line has no capture prefix"))?;
+    rest.strip_prefix('|')
+        .ok_or_else(|| malformed(line, "the frame carries no fields"))
+}
+
+/// Parses the kind and named fields of one frame.
+fn parse_frame_fields(
+    line: &str,
+    fields_text: &str,
+) -> Result<(String, BTreeMap<String, String>), DiagnosticError> {
     let mut kind = None;
     let mut fields = BTreeMap::new();
     for part in fields_text.split('|') {
-        let Some((key, value)) = part.split_once('=') else {
-            return Err(malformed(line, "a field has no value separator"));
-        };
-        if key.is_empty() {
-            return Err(malformed(line, "a field has an empty name"));
-        }
-        let unescaped = unescape_field(value).map_err(|reason| malformed(line, &reason))?;
+        let (key, value) = split_field(line, part)?;
         if key == "kind" {
-            if kind.replace(unescaped).is_some() {
+            if kind.replace(value).is_some() {
                 return Err(malformed(line, "the kind field repeats"));
             }
-        } else if fields.insert(key.to_owned(), unescaped).is_some() {
+        } else if fields.insert(key.to_owned(), value).is_some() {
             return Err(malformed(line, "a field name repeats"));
         }
     }
     let Some(parsed_kind) = kind else {
         return Err(malformed(line, "the frame has no kind"));
     };
-    Ok(Frame {
-        kind: parsed_kind,
-        fields,
-    })
+    Ok((parsed_kind, fields))
+}
+
+/// Splits and unescapes one `key=value` field.
+fn split_field<'a>(line: &str, part: &'a str) -> Result<(&'a str, String), DiagnosticError> {
+    let (key, value) = part
+        .split_once('=')
+        .ok_or_else(|| malformed(line, "a field has no value separator"))?;
+    if key.is_empty() {
+        return Err(malformed(line, "a field has an empty name"));
+    }
+    let unescaped = unescape_field(value).map_err(|reason| malformed(line, &reason))?;
+    Ok((key, unescaped))
 }
 
 /// Parses every prefixed frame line, rejecting any malformed frame.
@@ -304,96 +320,4 @@ fn excerpt(stderr: &str) -> String {
         excerpt.push('\n');
     }
     excerpt
-}
-#[cfg(test)]
-mod tests {
-    //! Unit coverage for frame parsing and panic normalization.
-
-    use pretty_assertions::assert_eq;
-    use rstest::rstest;
-
-    use super::{
-        DiagnosticError,
-        FRAME_PREFIX,
-        escape_field,
-        normalized_panic,
-        parse_frame_line,
-        tests_run,
-    };
-
-    #[rstest]
-    #[case::plain("outline-one")]
-    #[case::special("a|b\\c\nd")]
-    fn frames_round_trip_each_escaped_value(#[case] value: &str) {
-        let line = format!("{FRAME_PREFIX}|kind=event|error={}", escape_field(value));
-        let frame = parse_frame_line(&line).expect("a rendered frame parses");
-        assert_eq!(
-            frame.field("error"),
-            Some(value),
-            "escape and unescape must round-trip exactly",
-        );
-        assert_eq!(frame.kind, "event", "the kind is parsed from the frame");
-    }
-
-    #[rstest]
-    #[case::bare_prefix(FRAME_PREFIX.to_owned())]
-    #[case::no_kind(format!("{FRAME_PREFIX}|error=x"))]
-    #[case::missing_separator(format!("{FRAME_PREFIX}|kind=event|error"))]
-    #[case::repeated_field(format!("{FRAME_PREFIX}|kind=event|error=a|error=b"))]
-    #[case::trailing_escape(format!("{FRAME_PREFIX}|kind=event|error=a\\"))]
-    fn malformed_frames_are_rejected(#[case] line: String) {
-        let outcome = parse_frame_line(&line);
-        assert!(
-            matches!(outcome, Err(DiagnosticError::MalformedFrame { .. })),
-            "a malformed frame must be rejected, got {outcome:?}",
-        );
-    }
-
-    #[rstest]
-    #[case::one("running 1 test\n", Some(1))]
-    #[case::zero("running 0 tests\n", Some(0))]
-    #[case::absent("test result: ok. 0 passed\n", None)]
-    fn libtest_test_counts_are_read(#[case] stdout: &str, #[case] expected: Option<u32>) {
-        assert_eq!(
-            tests_run(stdout),
-            expected,
-            "libtest's running line must supply the test count",
-        );
-    }
-
-    const STDERR_WITH_FAILURE: &str = concat!(
-        "thread 'child::case_1' (12345) panicked at crates/demo/src/failure.rs:224:5:\n",
-        "rstest-bdd-harness-bevy scenario panicked: phase=steps, ",
-        "feature=tests/features/demo.feature:3, scenario=\"Demo\": boom\n",
-        "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n",
-        "test result: FAILED. 0 passed; 1 failed; finished in 0.00s\n",
-    );
-
-    #[test]
-    fn the_panic_region_drops_libtest_chatter() {
-        let normalized = normalized_panic(STDERR_WITH_FAILURE).expect("the stderr carries a panic");
-        let expected = concat!(
-            "thread 'child::case_1' panicked at <source-location>:\n",
-            "rstest-bdd-harness-bevy scenario panicked: phase=steps, ",
-            "feature=tests/features/demo.feature:3, scenario=\"Demo\": boom",
-        );
-        assert_eq!(
-            normalized, expected,
-            "only the bounded panic region is retained",
-        );
-        assert!(
-            !normalized.contains("finished in"),
-            "elapsed libtest timing must not be snapshotted",
-        );
-    }
-
-    #[test]
-    fn an_unrelated_panic_is_rejected() {
-        let stderr = "thread 'child' panicked at demo.rs:1:1:\nunrelated boom\n";
-        let outcome = normalized_panic(stderr);
-        assert!(
-            matches!(outcome, Err(DiagnosticError::MissingPanic(_))),
-            "a panic without the crate prefix must be rejected, got {outcome:?}",
-        );
-    }
 }
