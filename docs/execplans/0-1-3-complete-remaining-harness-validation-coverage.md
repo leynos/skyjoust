@@ -514,7 +514,47 @@ require a recorded decision and explicit approval.
   typecheck (23 s), test (397 s; 446/446 nextest, 0 skipped; `macro_ui` 68.9 s;
   all doctests), markdownlint (3 s; zero errors over 40 files), and nixie (1
   s). Logs: `/tmp/skyjoust-013-ep-m1-r3-*.out`.
-- [ ] EP-M2 process diagnostics completed and gated.
+- [x] (2026-12-03) EP-M2: added `tests/process_output.rs` with three ignored
+  child bindings (`step_panic_child` and `cleanup_error_child` on
+  `bevy_panic.feature`, `outline_success_child` on index 1 of the shared
+  outline feature) and the bounded `runner`, recording `child`, strict
+  `diagnostics`, colocated `runner_tests`, and parent `tests` modules. The
+  `--list --ignored` probe reported exactly six ignored tests:
+  `step_panic_child::child_case`, `cleanup_error_child::child_case`,
+  `outline_success_child::child_case`, `overflow_child`, `hang_child`, and
+  `unrelated_panic_child`. Four snapshots were reviewed and accepted under
+  `tests/snapshots/`; the parent suite then passed twice unchanged
+  (`RC1=0 RC2=0`). Seeded controls: removing the harness cleanup-error record
+  failed the cleanup tracing assertion (expected 2 events, observed 1), and
+  omitting the recorder's `phase` field failed both semantic panic checks (24
+  passed, 2 failed); each control was restored byte-for-byte and the suite
+  returned to 26/26. Fixed during the milestone: integration-test module paths
+  need `#[path]`; `tracing::Level` ordering excluded ERROR; `|` escaping broke
+  the frame splitter; libtest's partial `test ...` line hid the first frame;
+  the panic hook's numeric thread id needed normalization. Logs:
+  `/tmp/skyjoust-013-ep-m2-list-3.out`,
+  `/tmp/skyjoust-013-ep-m2-snapshots-4.out`,
+  `/tmp/skyjoust-013-ep-m2-determinism-{1,2}.out`,
+  `/tmp/skyjoust-013-ep-m2-seeded-*.out`. The first full gate attempt
+  overlapped with lint fixes and is discarded as evidence; it exposed 13 denied
+  Clippy warnings (similar names, unread `ParentError` payloads, shadowing,
+  non-const helpers, an `expect` in a non-test helper, and needless lifetimes)
+  plus follow-on `dead_code` and `E0599` failures. Fixes: `ParentError` now
+  implements `Display` and reads both payloads, `received` became `reports`,
+  `take_stdout`/`take_stderr`/`child_args` are `const`, `test_binary` returns
+  `io::Result`, and the normalizer's locals are renamed. Focused clippy then
+  passed (`CLIPPY_RC=0`) and the 26/26 suite passed again. A second full gate
+  attempt then reached Whitaker and failed on two complexity lints:
+  `conditional_max_n_branches` for the four-way freshness check and
+  `bumpy-road-function` for `run_child`. The freshness check now calls a
+  `const fn is_pristine`, and the runner is decomposed into `CaptureState`
+  (`drain`/`accept`/`complete`/`decode`), `wait_for_child`, and
+  `finish_with_error`. Focused Clippy and Whitaker both pass (`RC=0`), and the
+  26/26 suite still passes. All six gates then passed on the frozen tree:
+  check-fmt (2 s), lint including Clippy and Whitaker (30 s), typecheck (7 s),
+  test (731 s; 472/472 nextest tests, 27 doctests, and exactly the six
+  intentional `#[ignore]` child-fixture skips), markdownlint (4 s; zero errors
+  over 40 files), and nixie (<1 s). Logs: `/tmp/skyjoust-013-ep-m2-r3-*.out`.
 - [ ] EP-M3 outline scenarios completed and gated.
 - [ ] EP-M4 documentation, roadmap, and final acceptance completed.
 
@@ -537,6 +577,27 @@ prepares the project, deriving the target root from `CARGO_TARGET_DIR` or the
 workspace's ordinary `target/`. Whitaker's `no_std_fs_operations` enforces the
 capability-based filesystem policy even in test support, so the mirror uses
 `cap_std::fs::Dir` (D6).
+
+EP-M2 added three implementation facts. First, an integration-test crate root
+such as `tests/process_output.rs` resolves `mod child;` as `tests/child.rs`, not
+`tests/process_output/child.rs`; the named-directory layout needs
+`#[path = "process_output/child.rs"]`, exactly as `headless_scenario.rs` does
+for its step module. Second, `tracing::Level` orders more verbose levels as
+greater, so the recorder's first predicate `level >= DEBUG` silently excluded
+ERROR; it is now `level <= DEBUG`, with rstest cases pinning ERROR, WARN, INFO,
+DEBUG, TRACE, and a foreign target. Third, frame parsing splits fields on raw
+pipes before unescaping, so a pipe encodes as `\p` rather than `\|`; the
+round-trip cases cover both. Fourth, libtest writes `test <name> ...` without a
+trailing newline, so a frame written immediately afterwards is not line-aligned
+and a line-start parser misses it; every frame now begins with a newline.
+Fifth, this toolchain's panic hook prints a numeric thread identifier after the
+quoted thread name, so the normalizer keeps only the name; snapshots are
+asserted under `tests/snapshots` through
+`Settings::set_snapshot_path("../snapshots")` because insta defaults to a
+`snapshots` directory beside the test module file. Also, this worktree's
+`target/` directory was removed externally mid-implementation (not by this
+session); the process-test rebuild is cold, and no gate evidence from the
+removed build is claimed.
 
 ## Decision log
 
@@ -568,6 +629,12 @@ capability-based filesystem policy even in test support, so the mirror uses
   the configuration change is one manifest line plus one Cargo.lock dependency
   line, within the two-path/120-line configuration allowance. It is a test-only
   dependency and does not affect the public runtime surface.
+- D7 (2026-12-03): fixture frames start with a newline and are parsed only at
+  line starts. libtest writes its `test <name> ...` prefix without a newline,
+  so a bare frame would share that line and be invisible to the parser; the
+  leading newline keeps the fixture-owned boundary intact without scanning
+  mid-line. Snapshots live under `tests/snapshots` via an insta `snapshot_path`
+  setting relative to the parent test module.
 
 ## Artefacts and notes
 
