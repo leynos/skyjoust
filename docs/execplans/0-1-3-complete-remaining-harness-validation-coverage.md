@@ -555,7 +555,24 @@ require a recorded decision and explicit approval.
   test (731 s; 472/472 nextest tests, 27 doctests, and exactly the six
   intentional `#[ignore]` child-fixture skips), markdownlint (4 s; zero errors
   over 40 files), and nixie (<1 s). Logs: `/tmp/skyjoust-013-ep-m2-r3-*.out`.
-- [ ] EP-M3 outline scenarios completed and gated.
+- [x] (2026-12-03) EP-M3: bound `outline_child` and
+  `outline_cleanup_error_child` as explicit modules selecting index 0 of
+  `bevy_panic_outline.feature`; each scenario function declares the `row` and
+  `marker` parameters the pinned macro requires for the Examples headers. The
+  `--list --ignored` probe reported `outline_child::child_case::case_1`,
+  `::case_2`, and the same two cases for the cleanup-error child. Four row
+  snapshots (standard error and tracing per row) were reviewed and accepted;
+  they retain the shared outline name and line 3, the row marker, and failing
+  step index 1. The wrong-row control (row one expected `outline-two`) failed
+  as intended (`Actual: Some("outline-one")`) and the restored suite passed
+  29/29 twice (`RC1=0 RC2=0`). Clippy's `too_many_arguments` on the rstest case
+  expansion was resolved by writing two explicit row tests, and Whitaker
+  required inner docs on the explicit modules. Focused Clippy and Whitaker pass
+  (`RC=0`). All six gates then passed on the frozen tree: check-fmt (2 s), lint
+  including Clippy and Whitaker (10 s), typecheck (1 s), test (62 s; 475/475
+  nextest tests, 10 intentional ignored child-fixture skips, 2/2 macro-UI
+  cases, 27 doctests), markdownlint (5 s; zero errors over 40 files), and nixie
+  (1 s). Logs: `/tmp/skyjoust-013-ep-m3-*.out`.
 - [ ] EP-M4 documentation, roadmap, and final acceptance completed.
 
 ## Surprises & discoveries
@@ -594,10 +611,15 @@ Fifth, this toolchain's panic hook prints a numeric thread identifier after the
 quoted thread name, so the normalizer keeps only the name; snapshots are
 asserted under `tests/snapshots` through
 `Settings::set_snapshot_path("../snapshots")` because insta defaults to a
-`snapshots` directory beside the test module file. Also, this worktree's
-`target/` directory was removed externally mid-implementation (not by this
-session); the process-test rebuild is cold, and no gate evidence from the
-removed build is claimed.
+`snapshots` directory beside the test module file. EP-M3 also showed that a
+scenario outline's function must declare one parameter per Examples header
+(`row` and `marker` here); the macro adds the `#[case]` attributes but does not
+invent the parameters. rstest's expansion can also exceed the argument-count
+lint for a multi-column outline, so the two rows are asserted by explicit tests
+rather than one parameterized case. Also, this worktree's `target/` directory
+was removed externally mid-implementation (not by this session); the
+process-test rebuild is cold, and no gate evidence from the removed build is
+claimed.
 
 ## Decision log
 

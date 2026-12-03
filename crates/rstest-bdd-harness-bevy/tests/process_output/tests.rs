@@ -9,6 +9,7 @@ use std::{path::PathBuf, time::Duration};
 use googletest::prelude::*;
 
 use super::{
+    OUTLINE_FEATURE,
     PANIC_FEATURE,
     diagnostics::{
         DiagnosticError,
@@ -62,6 +63,15 @@ struct FailedChild {
     panic: String,
     events: Vec<Frame>,
     cleanup: Frame,
+}
+
+/// The semantic outcomes of one outline row.
+#[derive(Debug)]
+struct OutlineRow {
+    panic: String,
+    events: Vec<Frame>,
+    cleanup: Frame,
+    scenario_line: u32,
 }
 
 fn test_binary() -> Result<PathBuf, ParentError> {
@@ -127,6 +137,25 @@ fn run_failed_child(case: &str) -> Result<FailedChild, ParentError> {
     })
 }
 
+fn outline_row(suffix: &str) -> Result<OutlineRow, ParentError> {
+    let case = select_case("outline_child", |case| case.ends_with(suffix))?;
+    let report = run_failed_child(&case)?;
+    let Some(scenario_line) = declared_line(
+        OUTLINE_FEATURE,
+        "Scenario Outline: A failing row retains its own payload",
+    ) else {
+        return Err(ParentError::Lookup(
+            "the outline feature declares no expected scenario".to_owned(),
+        ));
+    };
+    Ok(OutlineRow {
+        panic: report.panic,
+        events: report.events,
+        cleanup: report.cleanup,
+        scenario_line,
+    })
+}
+
 fn declared_line(feature: &str, declaration: &str) -> Option<u32> {
     feature
         .lines()
@@ -140,6 +169,24 @@ fn expect_cleanup_witness(cleanup: &Frame, row: &str, marker: &str) {
     expect_that!(cleanup.field("marker"), eq(Some(marker)));
     expect_that!(cleanup.field("cleanup_calls"), eq(Some("1")));
     expect_that!(cleanup.field("fresh"), eq(Some("true")));
+}
+
+fn expect_outline_identity(row: &OutlineRow, row_number: &str, marker: &str, absent: &str) {
+    let scenario_line = row.scenario_line;
+    let feature = format!("feature=tests/features/bevy_panic_outline.feature:{scenario_line}");
+    expect_that!(row.panic.as_str(), contains_substring(feature.as_str()));
+    expect_that!(
+        row.panic.as_str(),
+        contains_substring("scenario=\"A failing row retains its own payload\"")
+    );
+    expect_that!(
+        row.panic.as_str(),
+        contains_substring("Step failed at index \u{2068}1\u{2069}")
+    );
+    expect_that!(row.panic.as_str(), contains_substring(marker));
+    expect_that!(row.panic.as_str(), not(contains_substring(absent)));
+    expect_that!(row.events.len(), eq(1));
+    expect_cleanup_witness(&row.cleanup, row_number, marker);
 }
 
 /// Asserts a snapshot in the crate's shared `tests/snapshots` directory.
@@ -246,6 +293,44 @@ fn a_cleanup_error_is_recorded_without_masking_the_step_failure() {
     assert_snapshot("cleanup_error_tracing", &render_frames(&report.events));
 }
 
+#[gtest]
+fn outline_row_one_retains_its_own_payload() {
+    let report = outline_row("::case_1").expect("outline row one is captured");
+    expect_outline_identity(&report, "1", "outline-one", "outline-two");
+    assert_snapshot("outline_row_one_stderr", &report.panic);
+    assert_snapshot("outline_row_one_tracing", &render_frames(&report.events));
+}
+
+#[gtest]
+fn outline_row_two_retains_its_own_payload() {
+    let report = outline_row("::case_2").expect("outline row two is captured");
+    expect_outline_identity(&report, "2", "outline-two", "outline-one");
+    assert_snapshot("outline_row_two_stderr", &report.panic);
+    assert_snapshot("outline_row_two_tracing", &render_frames(&report.events));
+}
+
+#[gtest]
+fn an_outline_cleanup_error_keeps_the_row_failure() {
+    let case = select_case("outline_cleanup_error_child", |case| {
+        case.ends_with("::case_1")
+    })
+    .expect("the outline cleanup child is registered");
+    let report = run_failed_child(&case).expect("the failing row is captured");
+    expect_that!(report.panic.as_str(), contains_substring("outline-one"));
+    expect_that!(
+        report.panic.as_str(),
+        not(contains_substring("cleanup sentinel"))
+    );
+    expect_that!(report.events.len(), eq(2));
+    let cleanup = report.events.get(1).expect("the cleanup error is second");
+    expect_that!(cleanup.field("phase"), eq(Some("cleanup")));
+    expect_that!(
+        cleanup.field("error").unwrap_or_default(),
+        contains_substring("cleanup sentinel")
+    );
+    expect_cleanup_witness(&report.cleanup, "1", "outline-one");
+}
+
 #[test]
 fn the_child_inventory_matches_the_fixtures() {
     let cases = ignored_cases().expect("the child inventory lists");
@@ -253,6 +338,8 @@ fn the_child_inventory_matches_the_fixtures() {
         ("step_panic_child", 1),
         ("cleanup_error_child", 1),
         ("outline_success_child", 1),
+        ("outline_child", 2),
+        ("outline_cleanup_error_child", 2),
     ];
     for (module, count) in expected {
         assert_eq!(

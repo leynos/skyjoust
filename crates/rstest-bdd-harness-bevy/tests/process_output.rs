@@ -26,8 +26,8 @@ mod tests;
 
 /// Independent oracle for the failing feature's declaration line.
 pub(crate) const PANIC_FEATURE: &str = include_str!("features/bevy_panic.feature");
-/// Keeps the outline feature tracked while its row coverage lands in EP-M3.
-const _: &str = include_str!("features/bevy_panic_outline.feature");
+/// Independent oracle for the outline feature's declaration line.
+pub(crate) const OUTLINE_FEATURE: &str = include_str!("features/bevy_panic_outline.feature");
 
 /// Declares one ignored child scenario binding in its own module.
 ///
@@ -66,6 +66,41 @@ child_scenario!(
     0,
     FailingCleanupProbe
 );
+mod outline_child {
+    //! Child fixture for the two failing outline rows.
+
+    use rstest_bdd_harness_bevy::BevyAttributePolicy;
+    use rstest_bdd_macros::scenario;
+
+    use super::child::{CleanProbe, RecordingHarness};
+
+    #[scenario(
+        path = "tests/features/bevy_panic_outline.feature",
+        index = 0,
+        harness = RecordingHarness<CleanProbe>,
+        attributes = BevyAttributePolicy
+    )]
+    #[ignore = "process-output child; run only by its parent test"]
+    fn child_case(row: &'static str, marker: &'static str) { let _ = (row, marker); }
+}
+
+mod outline_cleanup_error_child {
+    //! Child fixture for a failing outline row whose cleanup also fails.
+
+    use rstest_bdd_harness_bevy::BevyAttributePolicy;
+    use rstest_bdd_macros::scenario;
+
+    use super::child::{FailingCleanupProbe, RecordingHarness};
+
+    #[scenario(
+        path = "tests/features/bevy_panic_outline.feature",
+        index = 0,
+        harness = RecordingHarness<FailingCleanupProbe>,
+        attributes = BevyAttributePolicy
+    )]
+    #[ignore = "process-output child; run only by its parent test"]
+    fn child_case(row: &'static str, marker: &'static str) { let _ = (row, marker); }
+}
 child_scenario!(
     outline_success_child,
     "tests/features/bevy_panic_outline.feature",

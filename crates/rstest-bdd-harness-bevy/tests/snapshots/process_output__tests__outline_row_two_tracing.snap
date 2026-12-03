@@ -1,0 +1,5 @@
+---
+source: crates/rstest-bdd-harness-bevy/tests/process_output/tests.rs
+expression: value
+---
+RSTEST_BDD_CAPTURE|kind=event|error=rstest-bdd-harness-bevy scenario panicked: phase=steps, harness=rstest_bdd_harness_bevy::harness::BevyHarness<process_output::child::ProbeProfile<false>>, feature=tests/features/bevy_panic_outline.feature:3, scenario="A failing row retains its own payload": Step failed at index ⁨1⁩: ⁨When⁩ ⁨row 2 fails with marker outline-two⁩ - ⁨Error executing step '⁨row {row} fails with marker {marker}⁩' via function '⁨when_row_fails⁩': ⁨outline-two⁩⁩ (feature: ⁨tests/features/bevy_panic_outline.feature⁩, scenario: ⁨A failing row retains its own payload⁩)|feature_path=tests/features/bevy_panic_outline.feature|harness_type=rstest_bdd_harness_bevy::harness::BevyHarness<process_output::child::ProbeProfile<false>>|level=ERROR|message=Bevy scenario panicked|phase=steps|scenario_line=3|scenario_name=A failing row retains its own payload|target=rstest_bdd_harness_bevy::harness::failure
