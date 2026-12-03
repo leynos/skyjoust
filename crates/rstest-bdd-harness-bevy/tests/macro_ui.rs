@@ -1,18 +1,16 @@
 //! Compile-time coverage for the `rstest-bdd` attribute-macro contract.
 
-use std::{
-    io,
-    path::{Path, PathBuf},
-};
+use std::{io, path::PathBuf, process::Command};
 
 use cap_std::{ambient_authority, fs::Dir};
+use serde_json::Value;
 
-/// Returns the target directory Cargo used for this build.
+/// Returns the target directory Cargo reports for this workspace.
 ///
-/// `CARGO_TARGET_DIR` wins when Cargo exports it. Otherwise the running test
-/// binary's nearest ancestor carrying Cargo's `CACHEDIR.TAG` marks the target
-/// root, which also covers an external `build.target-dir` and `--target`
-/// layouts. The workspace's ordinary `target/` remains the final fallback.
+/// `CARGO_TARGET_DIR` wins when Cargo exports it. Otherwise this asks Cargo
+/// metadata, as `trybuild` does, so an external `build.target-dir`, a coverage
+/// `--target-dir`, and `--target` layouts all resolve to the directory where
+/// the generated `trybuild` crate will be prepared.
 #[expect(
     clippy::disallowed_methods,
     reason = "the target directory is a build invariant Cargo reports to the test"
@@ -21,29 +19,36 @@ fn target_directory() -> io::Result<PathBuf> {
     if let Some(target) = std::env::var_os("CARGO_TARGET_DIR") {
         return Ok(PathBuf::from(target));
     }
-    let exe = std::env::current_exe()?;
-    let marked = exe
-        .ancestors()
-        .find(|ancestor| ancestor.join("CACHEDIR.TAG").is_file());
-    Ok(marked.map_or_else(
-        || {
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../..")
-                .join("target")
-        },
-        Path::to_path_buf,
-    ))
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let output = Command::new(cargo)
+        .args(["metadata", "--no-deps", "--format-version", "1"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()?;
+    if !output.status.success() {
+        return Err(io::Error::other("cargo metadata failed"));
+    }
+    let metadata: Value = serde_json::from_slice(&output.stdout).map_err(io::Error::other)?;
+    metadata
+        .get("target_directory")
+        .and_then(Value::as_str)
+        .map(PathBuf::from)
+        .ok_or_else(|| io::Error::other("cargo metadata omitted target_directory"))
 }
 
-/// Opens the target directory, creating the ordinary fallback when absent.
+/// Opens the target directory, creating it when Cargo has not yet done so.
 fn open_target_directory() -> io::Result<Dir> {
     let target = target_directory()?;
     match Dir::open_ambient_dir(&target, ambient_authority()) {
         Ok(dir) => Ok(dir),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-            let workspace = Dir::open_ambient_dir(&root, ambient_authority())?;
-            workspace.create_dir_all("target")?;
+            let parent = target
+                .parent()
+                .ok_or_else(|| io::Error::other("the target directory has no parent"))?;
+            let name = target
+                .file_name()
+                .ok_or_else(|| io::Error::other("the target directory has no name"))?;
+            let parent_dir = Dir::open_ambient_dir(parent, ambient_authority())?;
+            parent_dir.create_dir(name)?;
             Dir::open_ambient_dir(&target, ambient_authority())
         }
         Err(error) => Err(error),

@@ -2809,6 +2809,7 @@ dependencies = [
  "rstest-bdd-harness",
  "rstest-bdd-harness-bevy-test-macros",
  "rstest-bdd-macros",
+ "serde_json",
  "tracing",
  "trybuild",
 ]

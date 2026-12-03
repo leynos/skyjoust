@@ -1,18 +1,22 @@
-//! Unit coverage for the process-output runner and diagnostics helpers.
+//! Unit and property coverage for the process-output runner and diagnostics
+//! helpers.
 
 use std::{
+    collections::BTreeMap,
     env,
     path::PathBuf,
     time::{Duration, Instant},
 };
 
 use pretty_assertions::assert_eq;
+use proptest::prelude::*;
 use rstest::rstest;
 
 use crate::{
     diagnostics::{
         DiagnosticError,
         FRAME_PREFIX,
+        Frame,
         escape_field,
         normalized_panic,
         parse_frame_line,
@@ -157,4 +161,43 @@ fn an_unrelated_panic_is_rejected() {
         matches!(outcome, Err(DiagnosticError::MissingPanic(_))),
         "a panic without the crate prefix must be rejected, got {outcome:?}",
     );
+}
+
+/// Produces arbitrary frame text with a bias towards protocol delimiters.
+fn field_text() -> impl Strategy<Value = String> {
+    prop::collection::vec(
+        prop_oneof![Just('|'), Just('\\'), Just('\n'), Just('\r'), any::<char>()],
+        0..64,
+    )
+    .prop_map(|characters| characters.into_iter().collect())
+}
+
+proptest! {
+    #[test]
+    fn escaping_removes_every_frame_delimiter(value in field_text()) {
+        let escaped = escape_field(&value);
+        prop_assert!(
+            !escaped.contains('|'),
+            "escaped text must not carry a field separator"
+        );
+        prop_assert!(
+            !escaped.contains('\n'),
+            "escaped text must not carry a newline"
+        );
+        prop_assert!(
+            !escaped.contains('\r'),
+            "escaped text must not carry a carriage return"
+        );
+    }
+
+    #[test]
+    fn a_rendered_frame_round_trips_its_value(value in field_text()) {
+        let frame = Frame {
+            kind: "event".to_owned(),
+            fields: BTreeMap::from([("value".to_owned(), value.clone())]),
+        };
+        let parsed = parse_frame_line(&frame.render()).expect("a rendered frame parses");
+        prop_assert_eq!(parsed.kind.as_str(), "event");
+        prop_assert_eq!(parsed.field("value"), Some(value.as_str()));
+    }
 }

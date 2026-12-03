@@ -606,6 +606,28 @@ require a recorded decision and explicit approval.
   `/tmp/skyjoust-013-final-r2-*.out` and
   `/tmp/skyjoust-013-final-r2-md-markdownlint.out`.
 
+- [x] (2026-12-03) Hosted coverage repair: CI run 47085874377 passed
+  `build-test` but failed `coverage-ratchet` because `trybuild` prepared its
+  project under the default `target` while the test binary ran from
+  `target/llvm-cov-target`; the CACHEDIR.TAG inference from D10 therefore
+  mirrored the feature to the wrong root. `target_directory()` now runs the same
+  `cargo metadata --no-deps` query `trybuild` uses and takes Cargo's reported
+  `target_directory` (with `CARGO_TARGET_DIR` still taking precedence and a
+  missing directory created through its parent capability), adding
+  `serde_json = "1"` as a dev-dependency to parse the report. Focused
+  `macro_ui` passes (472.41 s) and the focused process suite passes 31/31. Logs:
+  `/tmp/skyjoust-013-metadata-macro-ui.out` and
+  `/tmp/skyjoust-013-proptest-*.out`. Full gates and a fresh hosted observation
+  are pending (D12).
+- [x] (2026-12-03) Hosted pre-merge repair: CodeRabbit's pre-merge check
+  `Testing (Property / Proof)` warned that the new frame escape/parse protocol
+  lacked property coverage. Two `proptest` properties now live in
+  `unit_tests.rs`: escaping never emits a raw field separator, newline, or
+  carriage return, and a rendered frame round-trips arbitrary text biased
+  towards those delimiters. The focused `process_output` suite passes 31/31
+  with 10 intentional ignored-child skips; full gates and the hosted
+  reconciliation are pending (D11).
+
 ## Surprises & discoveries
 
 The runtime alias already works in `headless_scenario.rs`; the missing evidence
