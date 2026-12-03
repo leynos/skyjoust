@@ -482,7 +482,38 @@ require a recorded decision and explicit approval.
 - [x] (2026-11-30) Plan prepared for draft PR publication; implementation
   remains unapproved. Publication and validation links belong in the PR.
 - [x] (2026-12-03) Explicit approval received; plan marked approved.
-- [ ] EP-M1 alias compile contract completed and gated.
+- [x] (2026-12-03) Baseline `e8ba686` (tree
+  `3987712d649062f6946311991f17e87822721c1f`) passed all six gates:
+  `make check-fmt`, `make lint` (including Whitaker), `make typecheck`,
+  `make test` (446/446 nextest tests, doctests), `make markdownlint` (zero
+  errors over 40 files), and `make nixie`. The first lint and test attempts
+  were externally stopped by the harness background-task cap with no verdict;
+  the resumed runs passed. Logs: `/tmp/skyjoust-013-baseline-e8ba686-*.out`
+  (`-lint-2.out` and `-test-2.out` are the passing runs). Host admission was
+  healthy throughout, with long compiler queues from other agents.
+- [x] (2026-12-03) EP-M1: added `tests/ui/harness_alias.rs` (selecting
+  `TestBevyHarness = BevyHarness<AliasProfile>` through
+  `harness = TestBevyHarness`), `tests/ui/features/bevy_alias.feature`, and the
+  `macro_ui` registration; `macro_ui` mirrors the feature into the generated
+  `trybuild` crate because the proc macro resolves relative feature paths
+  against that crate root. Focused `macro_ui` passed (one case, 84.83 s). The
+  deliberate `type TestBevyHarness = u32` control failed with
+  `error[E0277]: the trait bound u32: HarnessAdapter is not satisfied` at the
+  macro-generated `__assert_harness`, not on a missing feature; restoring the
+  alias reran green (78.60 s). Logs:
+  `/tmp/skyjoust-013-ep-m1-macro-ui-e8ba686.out`,
+  `/tmp/skyjoust-013-ep-m1-bad-alias-control.out`,
+  `/tmp/skyjoust-013-ep-m1-alias-green-rerun.out`. The first milestone gate run
+  failed at Whitaker's `no_std_fs_operations`: the mirror helper used
+  `std::fs`. It now uses the sanctioned `cap_std::fs::Dir` with
+  `ambient_authority`, adding `cap-std = "4.0.3"` as a harness dev-dependency
+  (one manifest line and one Cargo.lock dependency line, already in the
+  workspace lockfile). Focused `macro_ui` passed again (513.41 s, log
+  `/tmp/skyjoust-013-ep-m1-macro-ui-capstd.out`). The full EP-M1 gate sequence
+  then passed with no retries: check-fmt (1 s), lint including Whitaker (82 s),
+  typecheck (23 s), test (397 s; 446/446 nextest, 0 skipped; `macro_ui` 68.9 s;
+  all doctests), markdownlint (3 s; zero errors over 40 files), and nixie (1
+  s). Logs: `/tmp/skyjoust-013-ep-m1-r3-*.out`.
 - [ ] EP-M2 process diagnostics completed and gated.
 - [ ] EP-M3 outline scenarios completed and gated.
 - [ ] EP-M4 documentation, roadmap, and final acceptance completed.
@@ -494,6 +525,18 @@ is specifically a compile-pass fixture. Existing formatter snapshots do not
 exercise OS standard error or a subscriber's collected output. The requested
 OrthoConfig guide is absent and the indexed BDD guide is versioned. These facts
 narrow the task without changing its requested outcome.
+
+EP-M1 added two toolchain facts. First, `trybuild` builds a pass fixture as a
+binary, so `#[test]`/`#[rstest]` registration is `cfg(test)`-gated and the
+generated scenario body is dormant; the macro's module-level trait assertion is
+the only active compile-time check (D5). Second, the proc macro resolves a
+relative feature path against the generated crate root under
+`<target>/tests/trybuild/<crate>/`, so the fixture needs a mirror of its
+feature there; `macro_ui` copies the committed feature before `trybuild`
+prepares the project, deriving the target root from `CARGO_TARGET_DIR` or the
+workspace's ordinary `target/`. Whitaker's `no_std_fs_operations` enforces the
+capability-based filesystem policy even in test support, so the mirror uses
+`cap_std::fs::Dir` (D6).
 
 ## Decision log
 
@@ -508,6 +551,23 @@ narrow the task without changing its requested outcome.
 - D4 (2026-11-30): deliberately invalid aliases and omitted events supply red
   evidence for already-correct production behaviour. Restore all controls
   before accepting snapshots or committing.
+- D5 (2026-12-03): `trybuild` pass cases build a binary, not a test target, so
+  `#[rstest::rstest]`/`#[test]` registration is `cfg(test)`-gated and the
+  generated invocation body is dormant. The active macro-produced check is the
+  sibling `const _` trait assertion; the deliberate `u32` alias fails there
+  with E0277. This is the strongest compile-pass evidence this pinned toolchain
+  affords, and the full invocation for an alias compiles and runs in
+  `tests/headless_scenario.rs` (and, from EP-M2, for generic
+  `RecordingHarness<P>` paths in the process-output target). No production
+  defect is involved; the limitation is recorded rather than worked around.
+- D6 (2026-12-03): add `cap-std = "4.0.3"` as a harness dev-dependency. The
+  `trybuild` mirror helper must copy the alias feature into the generated crate
+  root, and Whitaker's `no_std_fs_operations` denies `std::fs`; the estate
+  policy directs capability-scoped filesystem access instead. The version is
+  already in the workspace lockfile (the root package dev-depends on it), so
+  the configuration change is one manifest line plus one Cargo.lock dependency
+  line, within the two-path/120-line configuration allowance. It is a test-only
+  dependency and does not affect the public runtime surface.
 
 ## Artefacts and notes
 
