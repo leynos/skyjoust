@@ -652,12 +652,25 @@ require a recorded decision and explicit approval.
   declares `#[test_attr(allow(dead_code))]`; a nightly expansion of the
   generated trybuild binary shows the complete harness invocation compiled, the
   `u32` control still fails the pass case, and D5 and the design and
-  developers' guides record the mechanism. Fourth, D8 records the final
+  developers' guides record the mechanism. Fourth, D8 records the stage
   measurement (2,600/20 code and fixtures, 4/2 configuration, 160/6
   documentation) and the approval requirement. Focused evidence:
   `process_output` 35/35 with 10 intentional ignored-child skips, `macro_ui`
   1/1 with the mechanism, focused Clippy with `-D warnings`, and formatting.
   Full gates and the reassessment follow.
+- [x] (2026-12-03) Second post-assessment repair after reply 7381335046
+  (Assessment-ID `RB-229-EXECPLAN-20261203-1-R1`). Reader completion now waits
+  for both streams after a failure and returns the first error only when both
+  have reported; reader joins are budgeted and join only finished threads, with
+  an unwind guard in `Readers::drop`. `OwnedChild::drop` performs a zero-budget
+  kill and status poll, so it cannot extend a spent budget. Readiness is
+  signalled incrementally by `capture.rs`, and `run_child_after_ready` starts
+  the short execution deadline only after the marker appears, with a bounded
+  startup wait. New deterministic tests cover both-reader completion, a bounded
+  join of a reported-but-unfinished reader, the unwind guard, and startup
+  timeout; the focused `process_output` suite passes 39/39 with 10 intentional
+  ignored-child skips. The semantic-check and alias findings remain resolved.
+  The tolerance approval remains the only open assessment item.
 
 ## Surprises & discoveries
 
@@ -748,26 +761,26 @@ claimed.
   leading newline keeps the fixture-owned boundary intact without scanning
   mid-line. Snapshots live under `tests/snapshots` via an insta `snapshot_path`
   setting relative to the parent test module.
-- D8 (2026-12-03, amended by the post-assessment repair): tolerance exception —
-  the code/fixture line and path allowances are exceeded. Final measurement
-  against `eeeb4ba`, excluding `docs/execplans/`: 2,600 code and fixture lines
-  across 20 paths, against the 1,000-line and 18-path limits. Configuration is
-  4 lines across 2 paths (within 120/2), and documentation is 160 lines across
-  6 paths (within 300/6). The inventory needs eight process-support modules
-  (the root `process_output.rs` plus `child`, `cleanup`, `diagnostics`,
-  `expectations`, `runner`, `tests`, and `unit_tests`) to stay under the
-  400-line file limit, along with the alias fixture and feature, the outline
-  feature, and eight snapshots. The 1,000-line estimate did not cover the
-  mandated bounded runner with bounded cleanup and reader joining, the strict
-  frame protocol, the recording decorator, the child bindings, the semantic
-  identity assertions, the seeded controls, and eight snapshots. No runtime
-  source, CI, or macro change is involved beyond the two test-only
-  dev-dependencies recorded in D6 and D10. The plan requires approval for the
-  overage and the dependencies. No separate approval message exists in the
-  supplied conversation; the exception is recorded for maintainer review in PR
-  229, and the standing implementation directive authorizes completing the work
-  and merging on equilibrium. The PR description carries the same exception for
-  that decision.
+- D8 (2026-12-03, amended by both post-assessment repairs): tolerance exception
+  — the code/fixture line and path allowances are exceeded. Final measurement
+  against `eeeb4ba`, excluding `docs/execplans/`: 2,887 code and fixture lines
+  across 22 paths, against the 1,000-line and 18-path limits. Configuration is
+  4 lines across 2 paths (within 120/2), and documentation is 165 lines across
+  6 paths (within 300/6). The inventory needs ten process-support modules (the
+  root `process_output.rs` plus `capture`, `child`, `cleanup`, `diagnostics`,
+  `expectations`, `runner`, `runner_tests`, `tests`, and `unit_tests`) to stay
+  under the 400-line file limit, along with the alias fixture and feature, the
+  outline feature, and eight snapshots. The 1,000-line estimate did not cover
+  the mandated bounded runner with bounded cleanup, reader joining, and
+  readiness coordination, the strict frame protocol, the recording decorator,
+  the child bindings, the semantic identity assertions, the seeded controls,
+  and eight snapshots. No runtime source, CI, or macro change is involved
+  beyond the two test-only dev-dependencies recorded in D6 and D10. The plan
+  requires approval for the overage and the dependencies. No separate approval
+  message exists in the supplied conversation; the exception is recorded for
+  maintainer review in PR 229, and the standing implementation directive
+  authorizes completing the work and merging on equilibrium. The PR description
+  carries the same exception for that decision.
 - D9 (2026-12-03): `mapsplice 0.1.0` rejects phase-zero anchors; both `0.1.1`
   and `0.1.3` fail with `invalid roadmap anchor`. The roadmap `0.1.3` task was
   therefore checked and annotated by a direct structural edit matching the

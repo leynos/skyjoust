@@ -15,11 +15,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::runner::Stream;
+use super::{capture::CapturedStreams, runner::Stream};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
-/// Bound used by the last-resort `Drop` guard; normal paths pass a budget.
-const DROP_GRACE: Duration = Duration::from_millis(100);
 
 /// What cleanup could not complete.
 #[derive(Debug, Default)]
@@ -77,15 +75,6 @@ fn stream_list(streams: &[Stream]) -> String {
         .join(", ")
 }
 
-/// Raw streams retained when a child fails and must be terminated.
-#[derive(Debug)]
-pub(crate) struct CapturedStreams {
-    /// Standard output, when its reader reported.
-    pub(crate) stdout: Option<Vec<u8>>,
-    /// Standard error, when its reader reported.
-    pub(crate) stderr: Option<Vec<u8>>,
-}
-
 /// A child run that cannot supply usable evidence.
 #[derive(Debug)]
 pub(crate) enum CaptureError {
@@ -106,6 +95,9 @@ pub(crate) enum CaptureError {
         deadline: Duration,
         reaped: Option<ExitStatus>,
         captured: Box<CapturedStreams>,
+    },
+    StartupTimeout {
+        budget: Duration,
     },
     ReaderCompletion {
         remaining: Duration,
@@ -146,6 +138,12 @@ impl fmt::Display for CaptureError {
                     Some(status) => write!(formatter, " and was reaped with {status}"),
                     None => formatter.write_str(" and could not be reaped"),
                 }
+            }
+            Self::StartupTimeout { budget } => {
+                write!(
+                    formatter,
+                    "the child did not signal readiness within {budget:?}"
+                )
             }
             Self::ReaderCompletion { remaining } => write!(
                 formatter,
@@ -290,8 +288,9 @@ impl OwnedChild {
 impl Drop for OwnedChild {
     fn drop(&mut self) {
         if self.status.is_none() {
-            // Drop cannot report, but it must not hang the test process.
-            drop(self.kill_and_reap(DROP_GRACE));
+            // Drop cannot report, and it must neither hang the test process nor
+            // extend a spent budget. One signal and one status poll only.
+            drop(self.kill_and_reap(Duration::ZERO));
         }
     }
 }
@@ -342,16 +341,21 @@ impl Readers {
         }
     }
 
-    /// Joins every reader that has reported or finished.
+    /// Joins readers within `budget`, without trusting a pre-exit report.
     ///
-    /// A reader sends its report before returning, so joining a reported
-    /// reader cannot block on the pipe. A reader that neither reported nor
-    /// finished is left detached and recorded rather than waited on.
-    pub(crate) fn join(&mut self, reported: [bool; 2]) -> JoinOutcome {
+    /// A reader sends its report before returning, so a reported thread may
+    /// still be running. Reported threads are polled until they finish or the
+    /// budget expires; unreported threads are joined only if already finished.
+    /// Anything else is left detached and recorded.
+    pub(crate) fn join(&mut self, reported: [bool; 2], budget: Duration) -> JoinOutcome {
+        let started = Instant::now();
         let mut outcome = JoinOutcome::default();
         for (stream, handle) in self.handles.drain(..) {
             let is_reported = reported.get(stream.index()).copied().unwrap_or(false);
-            if !is_reported && !handle.is_finished() {
+            let remaining = budget.saturating_sub(started.elapsed());
+            let is_ready =
+                handle.is_finished() || (is_reported && wait_finished(&handle, remaining));
+            if !is_ready {
                 outcome.unjoined.push(stream);
                 continue;
             }
@@ -360,5 +364,32 @@ impl Readers {
             }
         }
         outcome
+    }
+}
+
+impl Drop for Readers {
+    fn drop(&mut self) {
+        if !self.handles.is_empty() {
+            // Unwind guard: join only threads that already finished.
+            drop(self.join([false, false], Duration::ZERO));
+        }
+    }
+}
+
+/// Polls a reader thread until it finishes or the budget expires.
+fn wait_finished(handle: &JoinHandle<()>, budget: Duration) -> bool {
+    if handle.is_finished() {
+        return true;
+    }
+    let started = Instant::now();
+    loop {
+        let remaining = budget.saturating_sub(started.elapsed());
+        if remaining.is_zero() {
+            return handle.is_finished();
+        }
+        thread::sleep(POLL_INTERVAL.min(remaining));
+        if handle.is_finished() {
+            return true;
+        }
     }
 }

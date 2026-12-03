@@ -263,8 +263,13 @@ a 25-second child deadline inside a 30-second total budget, concurrent
 draining, and termination, reaping, and reader completion on every failure
 path. Cleanup is bounded too: `cleanup.rs` polls `try_wait` with a deadline
 instead of calling a blocking `wait`, records kill, wait, and exit failures,
-joins readers that reported or finished, and records rather than waits on a
-reader that is still blocked. The timeout fixture writes a
+joins readers within the remaining budget only after their threads finish, and
+records rather than waits on a reader that is still blocked. Its `Drop` guard
+joins only finished threads, so unwinding cannot hang the test process.
+`capture.rs` drains both pipes, waits for both readers even after one fails,
+and signals a readiness marker as soon as its bytes arrive.
+`run_child_after_ready` starts the short execution deadline only after that
+signal, with its own bounded startup wait. The timeout fixture writes a
 `kind=ready|value=hang` frame before sleeping, and the parent asserts that
 frame and both completed streams in the `Timeout` error, so the test proves the
 child reached the intended hang. `RUST_BACKTRACE=0` and colour suppression are

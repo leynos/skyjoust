@@ -2,28 +2,32 @@
 //!
 //! The diagnostics under test come from a real test process, so the parent
 //! spawns its own compiled test binary and captures both pipes. This module
-//! owns the orchestration: spawn, concurrent draining, an independent byte
-//! bound per stream, a deadline, bounded termination and reaping, reader
-//! joining, and composition of the original failure with any cleanup failure.
-//! It parses no test output.
+//! owns the orchestration: spawn, an optional readiness handshake, concurrent
+//! draining, an independent byte bound per stream, a deadline, bounded
+//! termination and reaping, reader joining, and composition of the original
+//! failure with any cleanup failure. It parses no test output.
 
 use std::{
     fmt,
-    io::{self, Read},
     path::Path,
     process::ExitStatus,
-    sync::mpsc::{self, Receiver, Sender},
+    sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
 
-pub(crate) use super::cleanup::{CaptureError, CapturedStreams};
-use super::cleanup::{CleanupFailure, JoinOutcome, OwnedChild, Readers, Reaped};
+pub(crate) use super::{
+    capture::{Capture, CapturedStreams, decode_stream},
+    cleanup::CaptureError,
+};
+use super::{
+    capture::{CaptureState, spawn_reader},
+    cleanup::{CleanupFailure, JoinOutcome, OwnedChild, Readers, Reaped},
+};
 
-pub(crate) const STREAM_LIMIT: usize = 1024 * 1024;
 /// Deadline for one child run before it is terminated.
 pub(crate) const CHILD_DEADLINE: Duration = Duration::from_secs(25);
-/// Total budget covering execution, termination, reaping, and readers.
+/// Total budget covering startup, execution, termination, reaping, and readers.
 pub(crate) const TOTAL_BUDGET: Duration = Duration::from_secs(30);
 /// Time reserved for termination, reaping, and reader completion.
 pub(crate) const CLEANUP_BUDGET: Duration = Duration::from_secs(5);
@@ -58,143 +62,6 @@ impl fmt::Display for Stream {
     }
 }
 
-/// A child run that completed within its budget.
-#[derive(Debug)]
-pub(crate) struct Capture {
-    /// Exit status reported by the operating system.
-    pub(crate) status: ExitStatus,
-    /// Captured standard output, decoded as UTF-8.
-    pub(crate) stdout: String,
-    /// Captured standard error, decoded as UTF-8.
-    pub(crate) stderr: String,
-}
-
-type ReaderMessage = (Stream, Result<Vec<u8>, StreamError>);
-
-/// Why a stream reader stopped before reporting a complete stream.
-#[derive(Debug)]
-enum StreamError {
-    Io(io::Error),
-    Overflow { limit: usize },
-}
-
-impl StreamError {
-    fn into_capture(self, stream: Stream) -> CaptureError {
-        match self {
-            Self::Io(source) => CaptureError::Read { stream, source },
-            Self::Overflow { limit } => CaptureError::Overflow { stream, limit },
-        }
-    }
-}
-
-/// Reports received from the two reader threads.
-struct CaptureState {
-    receiver: Receiver<ReaderMessage>,
-    stdout: Option<Vec<u8>>,
-    stderr: Option<Vec<u8>>,
-    reports: usize,
-    reported: [bool; 2],
-}
-
-impl CaptureState {
-    const fn new(receiver: Receiver<ReaderMessage>) -> Self {
-        Self {
-            receiver,
-            stdout: None,
-            stderr: None,
-            reports: 0,
-            reported: [false, false],
-        }
-    }
-
-    fn insert(&mut self, stream: Stream, bytes: Vec<u8>) {
-        match stream {
-            Stream::Stdout => self.stdout = Some(bytes),
-            Stream::Stderr => self.stderr = Some(bytes),
-        }
-        self.mark_reported(stream);
-    }
-
-    fn mark_reported(&mut self, stream: Stream) {
-        if let Some(slot) = self.reported.get_mut(stream.index()) {
-            *slot = true;
-        }
-    }
-
-    fn drain(&mut self) -> Option<CaptureError> {
-        while let Ok((stream, result)) = self.receiver.try_recv() {
-            if let Some(failure) = self.accept(stream, result) {
-                return Some(failure);
-            }
-        }
-        None
-    }
-
-    fn accept(
-        &mut self,
-        stream: Stream,
-        result: Result<Vec<u8>, StreamError>,
-    ) -> Option<CaptureError> {
-        self.reports += 1;
-        self.mark_reported(stream);
-        match result {
-            Ok(bytes) => {
-                self.insert(stream, bytes);
-                None
-            }
-            Err(error) => Some(error.into_capture(stream)),
-        }
-    }
-
-    fn complete(&mut self, started: Instant) -> Result<(), CaptureError> {
-        while self.reports < 2 {
-            let remaining = TOTAL_BUDGET.saturating_sub(started.elapsed());
-            if remaining.is_zero() {
-                return Err(CaptureError::ReaderCompletion { remaining });
-            }
-            let Ok((stream, result)) = self.receiver.recv_timeout(remaining) else {
-                return Err(CaptureError::ReaderCompletion { remaining });
-            };
-            self.reports += 1;
-            self.mark_reported(stream);
-            self.insert(stream, result.map_err(|error| error.into_capture(stream))?);
-        }
-        Ok(())
-    }
-
-    const fn reported(&self) -> [bool; 2] { self.reported }
-
-    const fn take_streams(&mut self) -> CapturedStreams {
-        CapturedStreams {
-            stdout: self.stdout.take(),
-            stderr: self.stderr.take(),
-        }
-    }
-
-    fn decode(&mut self, status: ExitStatus) -> Result<Capture, CaptureError> {
-        let stdout = decode_stream(Stream::Stdout, self.stdout.take())?;
-        let stderr = decode_stream(Stream::Stderr, self.stderr.take())?;
-        Ok(Capture {
-            status,
-            stdout,
-            stderr,
-        })
-    }
-}
-
-/// Decodes one reported stream, rejecting a missing reader or invalid UTF-8.
-pub(crate) fn decode_stream(
-    stream: Stream,
-    bytes: Option<Vec<u8>>,
-) -> Result<String, CaptureError> {
-    let Some(buffer) = bytes else {
-        return Err(CaptureError::Terminate(io::Error::other(format!(
-            "the {stream} reader did not report"
-        ))));
-    };
-    String::from_utf8(buffer).map_err(|_| CaptureError::InvalidUtf8 { stream })
-}
-
 enum ChildOutcome {
     Exited(ExitStatus),
     ReaderFailed(CaptureError),
@@ -207,23 +74,76 @@ pub(crate) fn run_child(
     args: &[&str],
     deadline: Duration,
 ) -> Result<Capture, CaptureError> {
-    let started = Instant::now();
+    run_child_with(exe, args, deadline, None)
+}
+
+/// A readiness marker and the bound on waiting for it.
+#[derive(Clone, Copy)]
+pub(crate) struct Readiness<'a> {
+    /// Bytes that prove the child reached the intended point.
+    pub(crate) marker: &'a str,
+    /// Bound on the startup wait, contained by the total budget.
+    pub(crate) startup: Duration,
+}
+
+/// Runs a child whose execution deadline starts only after a readiness frame.
+pub(crate) fn run_child_after_ready(
+    exe: &Path,
+    args: &[&str],
+    deadline: Duration,
+    readiness: Readiness<'_>,
+) -> Result<Capture, CaptureError> {
+    run_child_with(
+        exe,
+        args,
+        deadline,
+        Some((readiness.marker, readiness.startup)),
+    )
+}
+
+fn run_child_with(
+    exe: &Path,
+    args: &[&str],
+    deadline: Duration,
+    readiness: Option<(&str, Duration)>,
+) -> Result<Capture, CaptureError> {
+    let process_started = Instant::now();
     let mut child = OwnedChild::spawn(exe, args).map_err(CaptureError::Spawn)?;
     let (sender, receiver) = mpsc::channel();
+    let (ready_sender, ready_receiver) = mpsc::channel();
+    let mut ready_signal = None;
+    let stdout_ready = readiness.map(|(marker, budget)| {
+        ready_signal = Some((ready_receiver, budget));
+        (marker.to_owned(), ready_sender)
+    });
     let stdout = child.take_stdout();
     let stderr = child.take_stderr();
     let mut readers = Readers::new(
-        spawn_reader(Stream::Stdout, stdout, sender.clone()),
-        spawn_reader(Stream::Stderr, stderr, sender),
+        spawn_reader(Stream::Stdout, stdout, sender.clone(), stdout_ready),
+        spawn_reader(Stream::Stderr, stderr, sender, None),
     );
     let mut state = CaptureState::new(receiver);
-    let outcome = wait_for_child(&mut child, &mut state, started, deadline);
     let mut context = CleanupContext {
         child: &mut child,
         state: &mut state,
         readers: &mut readers,
-        started,
+        started: process_started,
     };
+    let mut execution_started = process_started;
+    if let Some((ready_rx, budget)) = ready_signal {
+        if let Ok(()) = ready_rx.recv_timeout(budget) {
+            execution_started = Instant::now();
+        } else {
+            let original = CaptureError::StartupTimeout { budget };
+            return finish_with_original(&mut context, original);
+        }
+    }
+    let outcome = wait_for_child(
+        &mut *context.child,
+        &mut *context.state,
+        execution_started,
+        deadline,
+    );
     match outcome {
         Ok(ChildOutcome::Exited(status)) => finish_exited(&mut context, status),
         Ok(ChildOutcome::ReaderFailed(original)) | Err(original) => {
@@ -255,7 +175,8 @@ fn finish_child(context: &mut CleanupContext<'_>) -> Finished {
     let reaped = context.child.kill_and_reap(budget);
     let reader = context.state.complete(context.started).err().map(Box::new);
     let reported = context.state.reported();
-    let joined = context.readers.join(reported);
+    let remaining = TOTAL_BUDGET.saturating_sub(context.started.elapsed());
+    let joined = context.readers.join(reported, remaining);
     let captured = Box::new(context.state.take_streams());
     Finished {
         reaped,
@@ -297,7 +218,8 @@ fn finish_exited(
 ) -> Result<Capture, CaptureError> {
     let reader = context.state.complete(context.started).err().map(Box::new);
     let reported = context.state.reported();
-    let joined = context.readers.join(reported);
+    let remaining = TOTAL_BUDGET.saturating_sub(context.started.elapsed());
+    let joined = context.readers.join(reported, remaining);
     let cleanup = CleanupFailure::default();
     if let Some(error) = reader {
         return fold_cleanup(*error, cleanup, joined, None);
@@ -350,47 +272,5 @@ fn wait_for_child(
             None if started.elapsed() >= deadline => return Ok(ChildOutcome::TimedOut),
             None => thread::sleep(POLL_INTERVAL),
         }
-    }
-}
-
-/// Starts one reader thread that reports its stream exactly once.
-fn spawn_reader<P: Read + Send + 'static>(
-    stream: Stream,
-    pipe: Option<P>,
-    sender: Sender<ReaderMessage>,
-) -> thread::JoinHandle<()> {
-    thread::spawn(move || {
-        let result = pipe.map_or_else(
-            || {
-                Err(StreamError::Io(io::Error::other(format!(
-                    "the {stream} pipe was not captured"
-                ))))
-            },
-            read_bounded,
-        );
-        drop(sender.send((stream, result)));
-    })
-}
-
-/// Reads `pipe` until EOF, rejecting output beyond the retained byte bound.
-fn read_bounded(mut pipe: impl Read) -> Result<Vec<u8>, StreamError> {
-    let mut buffer = Vec::new();
-    let mut chunk = [0_u8; 8192];
-    loop {
-        let read = pipe.read(&mut chunk).map_err(StreamError::Io)?;
-        if read == 0 {
-            return Ok(buffer);
-        }
-        let Some(bytes) = chunk.get(..read) else {
-            return Err(StreamError::Overflow {
-                limit: STREAM_LIMIT,
-            });
-        };
-        if buffer.len().saturating_add(bytes.len()) > STREAM_LIMIT {
-            return Err(StreamError::Overflow {
-                limit: STREAM_LIMIT,
-            });
-        }
-        buffer.extend_from_slice(bytes);
     }
 }
