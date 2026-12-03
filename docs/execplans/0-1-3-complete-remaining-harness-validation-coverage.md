@@ -588,6 +588,24 @@ require a recorded decision and explicit approval.
   acceptance is complete; hosted CI, review, and merge belong to
   `pr-babysitting`.
 
+- [x] (2026-12-03) Post-milestone repair after the local CodeRabbit CLI review
+  and local CodeScene delta. The CLI reported that `target_directory()` could
+  point at a non-existent workspace `target/` when `build.target-dir` is
+  external: it now uses `CARGO_TARGET_DIR`, else the running binary's nearest
+  `CACHEDIR.TAG`-marked ancestor, else the workspace `target/`, and the
+  fallback is created capability-scoped when absent (D10). CodeScene's Complex
+  Method finding for `parse_frame_line` was fixed by decomposition, with the
+  diagnostics unit tests moved into `process_output/unit_tests.rs` to keep
+  `diagnostics.rs` under 400 lines. Focused Clippy and Whitaker pass (RC=0),
+  `process_output` passes 29/29, and `macro_ui` passes 1/1 (285.52 s). The
+  repair's final gates are green: check-fmt (1 s), lint (369 s), typecheck (19
+  s), test (390 s; 475/475 nextest, 10 intentional skips, 27 doctests),
+  markdownlint (5 s; zero errors), and nixie (<1 s). The first Markdown attempt
+  failed only because the spelling tool still saw the unstaged deletion of
+  `runner_tests.rs`; staging the repair resolved it without a code change. Logs:
+  `/tmp/skyjoust-013-final-r2-*.out` and
+  `/tmp/skyjoust-013-final-r2-md-markdownlint.out`.
+
 ## Surprises & discoveries
 
 The runtime alias already works in `headless_scenario.rs`; the missing evidence
