@@ -99,14 +99,17 @@ _Figure 1: Simplified repository tree for contributor orientation._
 - `crates/rstest-bdd-harness-bevy/tests/`: integration coverage through the
   real `#[scenario]` surface. `headless_scenario.rs` binds the Gherkin
   scenarios and reaches `headless_scenario/steps.rs` through `#[path]`;
-  `features/` holds the three feature files; `tick_properties.rs` holds the
+  `features/` holds the four feature files; `tick_properties.rs` holds the
   frame-count and sequence-additivity properties; `extraction_boundary.rs` is
-  the manifest tripwire; and `macro_ui.rs` with `ui/` holds the `trybuild`
-  macro cases. Stable `rstest-bdd` 0.6.0 also tracks bound feature files as
-  Cargo rebuild dependencies; the completed stable A/B confirms feature-only
-  edits rebuild with or without the explicit `include_str!` binding. The
-  declaration remains because the task contract requires it, not because it is
-  load-bearing.
+  the manifest tripwire; `process_output.rs` with `process_output/` runs
+  ignored child scenarios and captures their standard error and tracing frames;
+  `snapshots/` holds the accepted process-output snapshots; and `macro_ui.rs`
+  with `ui/` holds the `trybuild` macro cases, including the harness-alias pass
+  fixture and its mirrored feature. Stable `rstest-bdd` 0.6.0 also tracks bound
+  feature files as Cargo rebuild dependencies; the completed stable A/B
+  confirms feature-only edits rebuild with or without the explicit
+  `include_str!` binding. The declaration remains because the task contract
+  requires it, not because it is load-bearing.
 - `docs/`: source of truth for product requirements, technical design, guides,
   standards, state graph references, and generated diagrams. Update the
   relevant document when requirements, architecture, workflows, or generated
