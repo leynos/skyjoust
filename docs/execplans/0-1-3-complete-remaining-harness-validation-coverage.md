@@ -617,8 +617,12 @@ require a recorded decision and explicit approval.
   `serde_json = "1"` as a dev-dependency to parse the report. Focused
   `macro_ui` passes (472.41 s) and the focused process suite passes 31/31. Logs:
   `/tmp/skyjoust-013-metadata-macro-ui.out` and
-  `/tmp/skyjoust-013-proptest-*.out`. Full gates and a fresh hosted observation
-  are pending (D12).
+  `/tmp/skyjoust-013-proptest-*.out`. All six gates then passed: check-fmt (1
+  s), lint including Clippy and Whitaker (32 s), typecheck (2 s), test (112 s;
+  477/477 nextest tests, 10 intentional ignored-child skips, 2/2 macro-UI
+  cases, 27 doctests, both proptest properties), markdownlint (4 s; zero errors
+  over 40 files), and nixie (<1 s). Logs: `/tmp/skyjoust-013-final-r5-*.out`. A
+  fresh hosted observation covers the new head.
 - [x] (2026-12-03) Hosted pre-merge repair: CodeRabbit's pre-merge check
   `Testing (Property / Proof)` warned that the new frame escape/parse protocol
   lacked property coverage. Two `proptest` properties now live in
