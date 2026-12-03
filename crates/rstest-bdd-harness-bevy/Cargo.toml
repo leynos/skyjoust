@@ -25,4 +25,5 @@ rstest = "0.29"
 rstest-bdd = "0.6.0"
 rstest-bdd-macros = "0.6.0"
 rstest-bdd-harness-bevy-test-macros = { path = "test-macros" }
+serde_json = "1"
 trybuild = "1"
