@@ -19,10 +19,10 @@ mod child;
 mod diagnostics;
 #[path = "process_output/runner.rs"]
 mod runner;
-#[path = "process_output/runner_tests.rs"]
-mod runner_tests;
 #[path = "process_output/tests.rs"]
 mod tests;
+#[path = "process_output/unit_tests.rs"]
+mod unit_tests;
 
 /// Independent oracle for the failing feature's declaration line.
 pub(crate) const PANIC_FEATURE: &str = include_str!("features/bevy_panic.feature");

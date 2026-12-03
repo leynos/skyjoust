@@ -7,22 +7,47 @@ use std::{
 
 use cap_std::{ambient_authority, fs::Dir};
 
-/// Returns the Cargo target directory used for this test build.
+/// Returns the target directory Cargo used for this build.
 ///
-/// Reading `CARGO_TARGET_DIR` keeps the mirror aligned with the directory
-/// `trybuild` itself discovers through `cargo metadata`; the fallback is this
-/// workspace's ordinary `target/` beside the crate root.
+/// `CARGO_TARGET_DIR` wins when Cargo exports it. Otherwise the running test
+/// binary's nearest ancestor carrying Cargo's `CACHEDIR.TAG` marks the target
+/// root, which also covers an external `build.target-dir` and `--target`
+/// layouts. The workspace's ordinary `target/` remains the final fallback.
 #[expect(
     clippy::disallowed_methods,
     reason = "the target directory is a build invariant Cargo reports to the test"
 )]
-fn target_directory() -> PathBuf {
+fn target_directory() -> io::Result<PathBuf> {
     if let Some(target) = std::env::var_os("CARGO_TARGET_DIR") {
-        return PathBuf::from(target);
+        return Ok(PathBuf::from(target));
     }
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join("target")
+    let exe = std::env::current_exe()?;
+    let marked = exe
+        .ancestors()
+        .find(|ancestor| ancestor.join("CACHEDIR.TAG").is_file());
+    Ok(marked.map_or_else(
+        || {
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
+                .join("target")
+        },
+        Path::to_path_buf,
+    ))
+}
+
+/// Opens the target directory, creating the ordinary fallback when absent.
+fn open_target_directory() -> io::Result<Dir> {
+    let target = target_directory()?;
+    match Dir::open_ambient_dir(&target, ambient_authority()) {
+        Ok(dir) => Ok(dir),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            let workspace = Dir::open_ambient_dir(&root, ambient_authority())?;
+            workspace.create_dir_all("target")?;
+            Dir::open_ambient_dir(&target, ambient_authority())
+        }
+        Err(error) => Err(error),
+    }
 }
 
 /// Mirrors the alias fixture's feature into the generated `trybuild` crate.
@@ -37,7 +62,7 @@ fn prepare_alias_feature() -> io::Result<()> {
     let bytes = source.read("tests/ui/features/bevy_alias.feature")?;
     let package = env!("CARGO_PKG_NAME");
     let features = format!("tests/trybuild/{package}/tests/ui/features");
-    let target = Dir::open_ambient_dir(target_directory(), ambient_authority())?;
+    let target = open_target_directory()?;
     target.create_dir_all(&features)?;
     target.write(format!("{features}/bevy_alias.feature"), bytes)?;
     Ok(())

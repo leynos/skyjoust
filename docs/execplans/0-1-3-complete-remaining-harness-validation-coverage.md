@@ -689,6 +689,18 @@ claimed.
   therefore checked and annotated by a direct structural edit matching the
   existing completed-item convention. No numbering, dependency reference, or
   other roadmap task changed.
+- D10 (2026-12-03): resolve the milestone CLI review's target-directory
+  finding by deriving the target root from Cargo's `CACHEDIR.TAG` in the
+  running binary's ancestors after `CARGO_TARGET_DIR`, and by creating the
+  workspace-target fallback with a capability-scoped directory before opening
+  it. The marker matches the directory `cargo metadata` reports for external
+  `build.target-dir` and `--target` layouts without spawning a nested Cargo.
+  CodeScene's Complex Method finding (`parse_frame_line`, 10/9) is fixed by
+  decomposition; the diagnostics unit tests moved to `unit_tests.rs` to respect
+  the 400-line file limit. CodeScene's String Heavy Function Arguments advisory
+  for the inherently text-oriented frame parser remains; its file health
+  improved (9.38 to 9.68), and it is recorded for hosted-review disposition
+  rather than metric gaming.
 
 ## Artefacts and notes
 
