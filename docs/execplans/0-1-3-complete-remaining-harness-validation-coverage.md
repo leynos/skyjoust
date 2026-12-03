@@ -1,6 +1,10 @@
 # Complete the remaining harness validation coverage (0.1.3)
 
-Status: DRAFT — awaiting explicit approval before implementation.
+Status: APPROVED — implementation in progress.
+
+Approval gate: satisfied on 2026-12-03. The maintainer approved this plan by
+directing that implementation begin, that the plan be marked approved first,
+and that the delivered PR be taken through review to equilibrium and merged.
 
 Branch: `0-1-3-complete-remaining-harness-validation-coverage`.
 
@@ -477,7 +481,7 @@ require a recorded decision and explicit approval.
   `make markdownlint` (including spelling), `make nixie`, and diff checks.
 - [x] (2026-11-30) Plan prepared for draft PR publication; implementation
   remains unapproved. Publication and validation links belong in the PR.
-- [ ] Explicit approval received.
+- [x] (2026-12-03) Explicit approval received; plan marked approved.
 - [ ] EP-M1 alias compile contract completed and gated.
 - [ ] EP-M2 process diagnostics completed and gated.
 - [ ] EP-M3 outline scenarios completed and gated.
