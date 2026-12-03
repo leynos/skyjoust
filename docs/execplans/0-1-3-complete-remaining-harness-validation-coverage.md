@@ -1,6 +1,6 @@
 # Complete the remaining harness validation coverage (0.1.3)
 
-Status: APPROVED — implementation in progress.
+Status: APPROVED — IMPLEMENTATION COMPLETE; PR DELIVERY IN PROGRESS
 
 Approval gate: satisfied on 2026-12-03. The maintainer approved this plan by
 directing that implementation begin, that the plan be marked approved first,
