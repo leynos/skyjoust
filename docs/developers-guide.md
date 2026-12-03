@@ -108,6 +108,18 @@ coverage runs that use Nextest; `cargo test` does not apply Nextest groups or
 timeouts. The root `nextest_policy` suite guards the runner inventory, scoped
 limits, and containment by the CI watchdogs.
 
+`macro_ui` also mirrors the alias fixture's feature into the generated
+`trybuild` crate before `trybuild` prepares it. The fixture's proc macro
+resolves the relative feature path against the generated crate root, so the
+committed `tests/ui/features/bevy_alias.feature` is copied to
+`tests/trybuild/<crate>/tests/ui/features/`. The target directory comes from
+`CARGO_TARGET_DIR` or Cargo's reported `target_directory` (the same
+`cargo metadata --no-deps` query `trybuild` uses), which keeps the mirror
+aligned for coverage's `--target-dir`, an external `build.target-dir`, and
+`--target` layouts. A missing target directory is created through its parent
+capability. The copy is capability-scoped and fails the test loudly rather than
+silently skipping the UI cases.
+
 `make test-prepare` runs `cargo fetch --locked` against the shared default
 Cargo cache before timed tests start. `make test` depends on that preparation
 and runs the test binaries and doctests offline, including nested trybuild

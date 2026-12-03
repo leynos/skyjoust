@@ -630,7 +630,12 @@ require a recorded decision and explicit approval.
   carriage return, and a rendered frame round-trips arbitrary text biased
   towards those delimiters. The focused `process_output` suite passes 31/31
   with 10 intentional ignored-child skips; full gates and the hosted
-  reconciliation are pending (D11).
+  reconciliation followed. CodeRabbit then reported one remaining Developer
+  Documentation warning: the guide did not explain the trybuild target
+  resolution and feature mirror. The developers' guide now documents that
+  `macro_ui` resolves Cargo's reported target directory and copies the
+  committed alias feature into the generated crate root, including the
+  coverage, external `build.target-dir`, and `--target` cases.
 
 ## Surprises & discoveries
 
