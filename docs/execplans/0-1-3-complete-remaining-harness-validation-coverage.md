@@ -27,9 +27,9 @@ consumer can rely on dedicated compile-pass evidence, captured standard error
 and tracing output, and independently checked outline cases. All examples use
 toy Bevy resources. No Skyjoust runtime resources are needed.
 
-This change delivers a plan only. Approval of this plan must precede all
-implementation milestones below. Leave roadmap `0.1.3` unchecked until the
-implementation and its acceptance evidence are complete.
+The implementation is complete and its acceptance evidence is recorded below;
+roadmap `0.1.3` is checked. Approval preceded all implementation milestones.
+Pull-request review and merge are in progress.
 
 ## Constraints
 
