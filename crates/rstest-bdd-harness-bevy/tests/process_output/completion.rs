@@ -28,10 +28,10 @@ pub(crate) struct CleanupContext<'a> {
 
 /// State gathered after a failure, before the original error is composed.
 pub(crate) struct Finished {
-    reaped: Reaped,
-    captured: Box<CapturedStreams>,
-    reader: Option<Box<CaptureError>>,
-    joined: JoinOutcome,
+    pub(crate) reaped: Reaped,
+    pub(crate) captured: Box<CapturedStreams>,
+    pub(crate) reader: Option<Box<CaptureError>>,
+    pub(crate) joined: JoinOutcome,
 }
 
 /// Terminates and reaps the child, completes readers, and joins them.
@@ -167,5 +167,164 @@ fn fold_cleanup(
             cleanup,
             reader,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Unwind and budget coverage for the completion paths.
+
+    use std::{
+        env,
+        panic::{AssertUnwindSafe, catch_unwind},
+        path::PathBuf,
+        sync::mpsc,
+        time::{Duration, Instant},
+    };
+
+    use crate::{
+        cleanup::CaptureError,
+        runner::{
+            Stream,
+            UnwindInjection,
+            remaining_budget,
+            run_child_with_injected_panic,
+            run_child_with_spawn_failure,
+        },
+    };
+
+    fn test_binary() -> std::io::Result<PathBuf> { env::current_exe() }
+
+    const fn child_args(name: &str) -> [&str; 5] {
+        [
+            "--ignored",
+            "--exact",
+            "--nocapture",
+            "--test-threads=1",
+            name,
+        ]
+    }
+
+    #[test]
+    fn unwinding_with_an_owned_child_reaps_it() {
+        let exe = test_binary().expect("the test binary path is available");
+        let started = Instant::now();
+        let (witness_tx, witness_rx) = mpsc::channel();
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            run_child_with_injected_panic(
+                &exe,
+                &child_args("hang_child"),
+                Duration::from_secs(2),
+                Some(UnwindInjection {
+                    witness: Some(witness_tx),
+                    fail_cleanup: false,
+                }),
+            )
+        }));
+        let payload = result.expect_err("the injected panic must be preserved");
+        let message = panic_text(payload.as_ref());
+        assert!(
+            message.contains("injected unwind with owned child"),
+            "the original panic message must survive cleanup, got {message:?}",
+        );
+        let witness = witness_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("cleanup reports an independent witness");
+        assert!(witness.reaped, "unwind cleanup must reap the child");
+        assert!(
+            witness.stdout_reported(),
+            "unwind cleanup must complete the stdout reader",
+        );
+        assert!(
+            witness.stderr_reported(),
+            "unwind cleanup must complete the stderr reader",
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "unwind cleanup must stay within the total budget, got {:?}",
+            started.elapsed(),
+        );
+    }
+
+    #[test]
+    fn an_unwind_cleanup_failure_is_reported() {
+        let exe = test_binary().expect("the test binary path is available");
+        let (witness_tx, witness_rx) = mpsc::channel();
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            run_child_with_injected_panic(
+                &exe,
+                &child_args("hang_child"),
+                Duration::from_secs(2),
+                Some(UnwindInjection {
+                    witness: Some(witness_tx),
+                    fail_cleanup: true,
+                }),
+            )
+        }));
+        let payload = result.expect_err("the injected panic must be preserved");
+        let message = panic_text(payload.as_ref());
+        assert!(
+            message.contains("injected unwind with owned child"),
+            "the report must retain the original panic, got {message:?}",
+        );
+        assert!(
+            message.contains("cleanup also failed") && message.contains("stdout"),
+            "the report must also carry the injected cleanup failure, got {message:?}",
+        );
+        let witness = witness_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("cleanup reports an independent witness");
+        assert!(
+            witness.cleanup_injected,
+            "the witness must identify the injected cleanup failure",
+        );
+    }
+
+    fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
+        payload
+            .downcast_ref::<&str>()
+            .map(|value| (*value).to_owned())
+            .or_else(|| payload.downcast_ref::<String>().cloned())
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_reader_spawn_failure_reaps_the_child() {
+        let exe = test_binary().expect("the test binary path is available");
+        let started = Instant::now();
+        let outcome =
+            run_child_with_spawn_failure(&exe, &child_args("hang_child"), Duration::from_secs(2));
+        assert!(
+            matches!(
+                outcome,
+                Err(CaptureError::ReaderSpawn {
+                    stream: Stream::Stderr,
+                    ..
+                })
+            ),
+            "a failed reader spawn must be reported, got {outcome:?}",
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "spawn-failure cleanup must stay within the total budget, got {:?}",
+            started.elapsed(),
+        );
+    }
+
+    #[test]
+    fn budget_caps_reserve_cleanup() {
+        let started = Instant::now()
+            .checked_sub(Duration::from_secs(24))
+            .expect("the synthetic start is representable");
+        let capped = remaining_budget(started, Duration::from_secs(25));
+        assert!(
+            capped <= Duration::from_secs(1),
+            "a phase budget must not exceed the remaining pre-cleanup budget, got {capped:?}",
+        );
+        let fresh = remaining_budget(Instant::now(), Duration::from_secs(30));
+        assert!(
+            fresh <= Duration::from_secs(25),
+            "startup plus execution must leave the cleanup reserve, got {fresh:?}",
+        );
     }
 }

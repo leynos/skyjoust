@@ -270,23 +270,23 @@ joins only finished threads, so unwinding cannot hang the test process.
 and signals a readiness marker as soon as its bytes arrive.
 `run_child_after_ready` starts the short execution deadline only after that
 signal, with its own bounded startup wait. Both the startup wait and the
-execution deadline are capped by the remaining total budget, and a reader
-failure observed during startup is reported instead of being masked by a
-startup timeout. `completion.rs` owns every completion path: it terminates and
-reaps the child, completes and joins readers within the budget, and composes
-the original error or panic with any cleanup failure. Reader spawns use the
-fallible thread builder, so a failed spawn is reported rather than panicking,
-and a top-level unwind guard cleans up before resuming the original panic. The
-timeout fixture writes a `kind=ready|value=hang` frame before sleeping, and the
-parent asserts that frame and both completed streams in the `Timeout` error, so
-the test proves the child reached the intended hang. `RUST_BACKTRACE=0` and
-colour suppression are set only on the child command. `diagnostics.rs` retains
-the thread header with its source location replaced by `<source-location>` and
-the crate-prefixed message, so libtest summaries, elapsed times, untrusted
-thread identifiers, and backtrace hints cannot enter a snapshot. Event frames
-keep the tracing level, target, and all named fields. `expectations.rs` asserts
-scenario identity, phase, level, and step index semantically before any
-snapshot is compared.
+execution deadline are capped by the 25-second pre-cleanup budget, preserving
+the five-second cleanup reserve, and a reader failure observed during startup
+is reported instead of being masked by a startup timeout. `completion.rs` owns
+every completion path: it terminates and reaps the child, completes and joins
+readers within the budget, and composes the original error or panic with any
+cleanup failure. Reader spawns use the fallible thread builder, so a failed
+spawn is reported rather than panicking, and a top-level unwind guard cleans up
+before resuming the original panic. The timeout fixture writes a
+`kind=ready|value=hang` frame before sleeping, and the parent asserts that
+frame and both completed streams in the `Timeout` error, so the test proves the
+child reached the intended hang. `RUST_BACKTRACE=0` and colour suppression are
+set only on the child command. `diagnostics.rs` retains the thread header with
+its source location replaced by `<source-location>` and the crate-prefixed
+message, so libtest summaries, elapsed times, untrusted thread identifiers, and
+backtrace hints cannot enter a snapshot. Event frames keep the tracing level,
+target, and all named fields. `expectations.rs` asserts scenario identity,
+phase, level, and step index semantically before any snapshot is compared.
 
 Regenerate approved snapshots deliberately:
 

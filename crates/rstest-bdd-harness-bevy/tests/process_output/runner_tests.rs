@@ -21,11 +21,8 @@ use crate::{
         Stream,
         TOTAL_BUDGET,
         decode_stream,
-        remaining_budget,
         run_child,
         run_child_after_ready,
-        run_child_with_injected_panic,
-        run_child_with_spawn_failure,
     },
 };
 
@@ -233,65 +230,6 @@ fn a_reader_failure_before_readiness_is_reported() {
             })
         ),
         "a pre-readiness reader failure must win over StartupTimeout, got {outcome:?}",
-    );
-}
-
-#[test]
-fn unwinding_with_an_owned_child_reaps_it() {
-    let exe = test_binary().expect("the test binary path is available");
-    let started = Instant::now();
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        run_child_with_injected_panic(&exe, &child_args("hang_child"), Duration::from_secs(2))
-    }));
-    let payload = result.expect_err("the injected panic must be preserved");
-    let message = payload
-        .downcast_ref::<&str>()
-        .map(|value| (*value).to_owned())
-        .or_else(|| payload.downcast_ref::<String>().cloned())
-        .unwrap_or_default();
-    assert!(
-        message.contains("injected unwind with owned child"),
-        "the original panic message must survive cleanup, got {message:?}",
-    );
-    assert!(
-        started.elapsed() < Duration::from_secs(10),
-        "unwind cleanup must stay within the total budget, got {:?}",
-        started.elapsed(),
-    );
-}
-
-#[test]
-fn a_reader_spawn_failure_reaps_the_child() {
-    let exe = test_binary().expect("the test binary path is available");
-    let started = Instant::now();
-    let outcome =
-        run_child_with_spawn_failure(&exe, &child_args("hang_child"), Duration::from_secs(2));
-    assert!(
-        matches!(
-            outcome,
-            Err(CaptureError::ReaderSpawn {
-                stream: Stream::Stderr,
-                ..
-            })
-        ),
-        "a failed reader spawn must be reported, got {outcome:?}",
-    );
-    assert!(
-        started.elapsed() < Duration::from_secs(10),
-        "spawn-failure cleanup must stay within the total budget, got {:?}",
-        started.elapsed(),
-    );
-}
-
-#[test]
-fn budget_caps_cannot_exceed_the_total() {
-    let started = Instant::now()
-        .checked_sub(Duration::from_secs(29))
-        .expect("the synthetic start is representable");
-    let capped = remaining_budget(started, Duration::from_secs(25));
-    assert!(
-        capped <= Duration::from_secs(1),
-        "a phase budget must not exceed the remaining total budget, got {capped:?}",
     );
 }
 

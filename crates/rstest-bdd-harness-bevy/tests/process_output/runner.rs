@@ -1,12 +1,7 @@
 //! Bounded child-process execution for the harness process-output tests.
 //!
-//! The diagnostics under test come from a real test process, so the parent
-//! spawns its own compiled test binary and captures both pipes. This module
-//! owns the orchestration: spawn, an optional readiness handshake, concurrent
-//! draining, an independent byte bound per stream, a deadline, bounded
-//! termination and reaping, coordinated cleanup on failure or unwind, reader
-//! joining, and composition of the original failure with any cleanup failure.
-//! It parses no test output.
+//! Owns spawn, the optional readiness handshake, deadlines, and orchestration;
+//! completion and cleanup live in the sibling modules. It parses no output.
 
 use std::{
     fmt,
@@ -42,12 +37,14 @@ pub(crate) const CHILD_DEADLINE: Duration = Duration::from_secs(25);
 pub(crate) const TOTAL_BUDGET: Duration = Duration::from_secs(30);
 /// Time reserved for termination, reaping, and reader completion.
 pub(crate) const CLEANUP_BUDGET: Duration = Duration::from_secs(5);
+/// Startup plus execution; the other 5 seconds of the total are the reserve.
+pub(crate) const PRE_CLEANUP_BUDGET: Duration = Duration::from_secs(25);
 
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
 
-/// Caps a requested phase budget by the total budget still available.
+/// Caps a requested phase budget by the pre-cleanup budget still available.
 pub(crate) fn remaining_budget(started: Instant, requested: Duration) -> Duration {
-    requested.min(TOTAL_BUDGET.saturating_sub(started.elapsed()))
+    requested.min(PRE_CLEANUP_BUDGET.saturating_sub(started.elapsed()))
 }
 
 /// A captured child output stream.
@@ -90,13 +87,12 @@ pub(crate) fn run_child(
     args: &[&str],
     deadline: Duration,
 ) -> Result<Capture, CaptureError> {
-    run_child_inner(exe, args, deadline, RunOptions::default())
+    run_child_inner(exe, args, deadline, &RunOptions::default())
 }
 
 /// A readiness marker and the bound on waiting for it.
 #[derive(Clone, Copy)]
 pub(crate) struct Readiness<'a> {
-    /// Bytes that prove the child reached the intended point.
     pub(crate) marker: &'a str,
     /// Bound on the startup wait, contained by the total budget.
     pub(crate) startup: Duration,
@@ -109,15 +105,12 @@ pub(crate) fn run_child_after_ready(
     deadline: Duration,
     readiness: Readiness<'_>,
 ) -> Result<Capture, CaptureError> {
-    run_child_inner(
-        exe,
-        args,
-        deadline,
-        RunOptions {
-            readiness: Some((readiness.marker, readiness.startup)),
-            injection: Injection::None,
-        },
-    )
+    let options = RunOptions {
+        readiness: Some((readiness.marker, readiness.startup)),
+        injection: Injection::None,
+        unwind: None,
+    };
+    run_child_inner(exe, args, deadline, &options)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -137,17 +130,38 @@ fn apply_injection(injection: Injection) {
     );
 }
 
-#[derive(Clone, Copy, Default)]
+/// Test-only unwind instrumentation.
+pub(crate) struct UnwindInjection {
+    pub(crate) witness: Option<mpsc::Sender<UnwindWitness>>,
+    pub(crate) fail_cleanup: bool,
+}
+
+/// Independent evidence that unwind cleanup reaped the child and readers.
+#[derive(Debug)]
+pub(crate) struct UnwindWitness {
+    pub(crate) reaped: bool,
+    pub(crate) reported: [bool; 2],
+    pub(crate) cleanup_injected: bool,
+}
+
+impl UnwindWitness {
+    pub(crate) fn stdout_reported(&self) -> bool { self.reported.first().copied().unwrap_or(false) }
+
+    pub(crate) fn stderr_reported(&self) -> bool { self.reported.get(1).copied().unwrap_or(false) }
+}
+
+#[derive(Default)]
 struct RunOptions<'a> {
     readiness: Option<(&'a str, Duration)>,
     injection: Injection,
+    unwind: Option<UnwindInjection>,
 }
 
 fn run_child_inner(
     exe: &Path,
     args: &[&str],
     deadline: Duration,
-    options: RunOptions<'_>,
+    options: &RunOptions<'_>,
 ) -> Result<Capture, CaptureError> {
     let process_started = Instant::now();
     let mut child = OwnedChild::spawn(exe, args).map_err(CaptureError::Spawn)?;
@@ -217,11 +231,14 @@ fn run_child_inner(
         started: process_started,
         deadline,
     };
-    run_caught(&mut phase)
+    run_caught(&mut phase, options.unwind.as_ref())
 }
 
 /// Runs a phase, cleaning up owned resources before resuming any unwind.
-fn run_caught(phase: &mut Phase<'_>) -> Result<Capture, CaptureError> {
+fn run_caught(
+    phase: &mut Phase<'_>,
+    unwind: Option<&UnwindInjection>,
+) -> Result<Capture, CaptureError> {
     match catch_unwind(AssertUnwindSafe(|| run_phase(phase))) {
         Ok(outcome) => outcome,
         Err(payload) => {
@@ -231,7 +248,23 @@ fn run_caught(phase: &mut Phase<'_>) -> Result<Capture, CaptureError> {
                 readers: &mut *phase.readers,
                 started: phase.started,
             };
-            let finished = finish_child(&mut context);
+            let mut finished = finish_child(&mut context);
+            if let Some(injection) = unwind {
+                if injection.fail_cleanup {
+                    finished.joined.unjoined.push(Stream::Stdout);
+                }
+                if let Some(sender) = &injection.witness {
+                    let witness = UnwindWitness {
+                        reaped: finished.reaped.status.is_some(),
+                        reported: [
+                            finished.captured.stdout.is_some(),
+                            finished.captured.stderr.is_some(),
+                        ],
+                        cleanup_injected: injection.fail_cleanup,
+                    };
+                    let _sent = sender.send(witness);
+                }
+            }
             resume_after_cleanup(payload, finished)
         }
     }
@@ -342,16 +375,14 @@ pub(crate) fn run_child_with_injected_panic(
     exe: &Path,
     args: &[&str],
     deadline: Duration,
+    unwind: Option<UnwindInjection>,
 ) -> Result<Capture, CaptureError> {
-    run_child_inner(
-        exe,
-        args,
-        deadline,
-        RunOptions {
-            readiness: None,
-            injection: Injection::Panic,
-        },
-    )
+    let options = RunOptions {
+        readiness: None,
+        injection: Injection::Panic,
+        unwind,
+    };
+    run_child_inner(exe, args, deadline, &options)
 }
 
 #[cfg(test)]
@@ -360,13 +391,10 @@ pub(crate) fn run_child_with_spawn_failure(
     args: &[&str],
     deadline: Duration,
 ) -> Result<Capture, CaptureError> {
-    run_child_inner(
-        exe,
-        args,
-        deadline,
-        RunOptions {
-            readiness: None,
-            injection: Injection::SpawnFailure,
-        },
-    )
+    let options = RunOptions {
+        readiness: None,
+        injection: Injection::SpawnFailure,
+        unwind: None,
+    };
+    run_child_inner(exe, args, deadline, &options)
 }
