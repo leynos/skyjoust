@@ -13,6 +13,8 @@ use std::{
     time::Duration,
 };
 
+#[path = "process_output/capture.rs"]
+mod capture;
 #[path = "process_output/child.rs"]
 mod child;
 #[path = "process_output/cleanup.rs"]
@@ -23,6 +25,8 @@ mod diagnostics;
 mod expectations;
 #[path = "process_output/runner.rs"]
 mod runner;
+#[path = "process_output/runner_tests.rs"]
+mod runner_tests;
 #[path = "process_output/tests.rs"]
 mod tests;
 #[path = "process_output/unit_tests.rs"]
