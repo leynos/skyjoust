@@ -685,6 +685,16 @@ require a recorded decision and explicit approval.
   cap; the focused `process_output` suite passes 43/43 with 10 intentional
   ignored-child skips. The runner sub-findings are addressed; the tolerance
   approval remains the only open item.
+- [x] (2026-12-03) Fourth post-assessment repair after reply 7385296173
+  (Assessment-ID `RB-229-EXECPLAN-20261203-1-R3`). Startup and execution are
+  capped by a 25-second pre-cleanup budget, preserving the five-second cleanup
+  reserve; `budget_caps_reserve_cleanup` asserts the combined limit. Unwind
+  tests receive an independent witness (reaped status and both readers
+  reported), and an injected cleanup failure asserts that the report retains
+  both the original panic and the cleanup failure. The unwind and budget tests
+  moved beside the completion code; focused `process_output` passes 44/44 with
+  10 intentional ignored-child skips. The runner findings are addressed; the
+  tolerance approval remains the only open item.
 
 ## Surprises & discoveries
 
@@ -777,7 +787,7 @@ claimed.
   setting relative to the parent test module.
 - D8 (2026-12-03, amended by all post-assessment repairs): tolerance exception
   — the code/fixture line and path allowances are exceeded. Final measurement
-  against `eeeb4ba`, excluding `docs/execplans/`: 3,266 code and fixture lines
+  against `eeeb4ba`, excluding `docs/execplans/`: 3,389 code and fixture lines
   across 23 paths, against the 1,000-line and 18-path limits. Configuration is
   4 lines across 2 paths (within 120/2), and documentation is 173 lines across
   6 paths (within 300/6). The inventory needs eleven process-support modules
