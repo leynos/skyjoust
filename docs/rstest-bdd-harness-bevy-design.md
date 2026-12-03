@@ -431,6 +431,15 @@ migration guide notes that bound feature files are Cargo rebuild dependencies,
 a custom `HarnessAdapter::run` returns `HarnessResult<T>`, and Rust 1.88 is the
 minimum supported version. Do not use git dependencies against upstream `main`.
 
+Two test-only development dependencies support the `trybuild` runner. `cap-std`
+4.0.3 provides capability-scoped access to the reviewed fixture source and the
+build target, because Whitaker's `no_std_fs_operations` and the estate policy
+require filesystem operations not to use `std::fs` (ExecPlan decision D6).
+`serde_json` 1 parses `cargo metadata` output, so the runner resolves the
+target directory Cargo reports to `trybuild` (ExecPlan decision D10). Neither
+dependency appears in the library's normal dependency surface; both are
+confined to `[dev-dependencies]`.
+
 ## 10. Verification strategy
 
 The first implementation slice should prove the harness before it proves
@@ -461,6 +470,18 @@ Skyjoust gameplay:
   line survive the unwind path — delivered by roadmap `0.1.3` at process level
   through `tests/process_output.rs`, with separate standard-error and tracing
   snapshots and outline-row cases.
+
+The macro UI runner mirrors the alias fixture's feature into the generated
+`trybuild` crate before preparation, because the proc macro resolves a relative
+feature path against that generated crate root. The target directory is
+`CARGO_TARGET_DIR` when Cargo exports it, otherwise the `target_directory` that
+`cargo metadata --no-deps` reports; a missing directory is created through its
+parent capability. That query is what `trybuild` itself uses, so the mirror
+stays aligned for coverage's `--target-dir`, an external `build.target-dir`, and
+`--target` layouts. An earlier `CACHEDIR.TAG` ancestor inference assumed the
+running binary and `trybuild` shared a target root; hosted coverage disproved
+it when the binary ran under `target/llvm-cov-target` and `trybuild` prepared
+under `target`, so the metadata query superseded it (ExecPlan decision D10).
 
 Skyjoust-specific smoke coverage should wait until the first runtime state
 resources exist. That smoke profile should assert the presence of state graph

@@ -739,17 +739,23 @@ claimed.
   existing completed-item convention. No numbering, dependency reference, or
   other roadmap task changed.
 - D10 (2026-12-03): resolve the milestone CLI review's target-directory
-  finding by deriving the target root from Cargo's `CACHEDIR.TAG` in the
-  running binary's ancestors after `CARGO_TARGET_DIR`, and by creating the
-  workspace-target fallback with a capability-scoped directory before opening
-  it. The marker matches the directory `cargo metadata` reports for external
-  `build.target-dir` and `--target` layouts without spawning a nested Cargo.
-  CodeScene's Complex Method finding (`parse_frame_line`, 10/9) is fixed by
-  decomposition; the diagnostics unit tests moved to `unit_tests.rs` to respect
-  the 400-line file limit. CodeScene's String Heavy Function Arguments advisory
-  for the inherently text-oriented frame parser remains; its file health
-  improved (9.38 to 9.68), and it is recorded for hosted-review disposition
-  rather than metric gaming.
+  finding by taking the target root from `CARGO_TARGET_DIR` when Cargo exports
+  it, otherwise from the `target_directory` that `cargo metadata --no-deps`
+  reports, and by creating a missing directory through its parent capability
+  before opening it. The metadata query is the one `trybuild` uses, so the
+  mirror follows external `build.target-dir`, coverage `--target-dir`, and
+  `--target` layouts. Supersession: the first repair inferred the root from a
+  `CACHEDIR.TAG` in the running binary's ancestors; hosted coverage showed the
+  binary under `target/llvm-cov-target` while `trybuild` prepared under
+  `target`, so that inference mirrored the feature to the wrong root and was
+  replaced. `serde_json = "1"` was added as a second test-only dev-dependency
+  to parse the metadata report (D6 records the first). CodeScene's Complex
+  Method finding (`parse_frame_line`, 10/9) is fixed by decomposition; the
+  diagnostics unit tests moved to `unit_tests.rs` to respect the 400-line file
+  limit. CodeScene's String Heavy Function Arguments advisory for the
+  inherently text-oriented frame parser remains; its file health improved (9.38
+  to 9.68), and it is recorded for hosted-review disposition rather than metric
+  gaming.
 
 ## Artefacts and notes
 
