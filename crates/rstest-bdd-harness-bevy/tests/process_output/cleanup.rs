@@ -22,15 +22,10 @@ const POLL_INTERVAL: Duration = Duration::from_millis(5);
 /// What cleanup could not complete.
 #[derive(Debug, Default)]
 pub(crate) struct CleanupFailure {
-    /// The child could not be signalled.
     pub(crate) kill: Option<io::Error>,
-    /// Polling the child's status failed.
     pub(crate) wait: Option<io::Error>,
-    /// The child had not exited when the cleanup budget expired.
     pub(crate) not_exited: Option<Duration>,
-    /// Readers that had not reported and were left detached.
     pub(crate) unjoined: Vec<Stream>,
-    /// Readers that panicked while joining.
     pub(crate) panicked: Vec<Stream>,
 }
 
@@ -99,6 +94,10 @@ pub(crate) enum CaptureError {
     StartupTimeout {
         budget: Duration,
     },
+    ReaderSpawn {
+        stream: Stream,
+        source: io::Error,
+    },
     ReaderCompletion {
         remaining: Duration,
     },
@@ -145,6 +144,12 @@ impl fmt::Display for CaptureError {
                     "the child did not signal readiness within {budget:?}"
                 )
             }
+            Self::ReaderSpawn { stream, source } => {
+                write!(
+                    formatter,
+                    "the {stream} reader could not be spawned: {source}"
+                )
+            }
             Self::ReaderCompletion { remaining } => write!(
                 formatter,
                 "a reader did not complete within the remaining {remaining:?}"
@@ -182,6 +187,7 @@ impl std::error::Error for CaptureError {
             Self::Spawn(error) | Self::Wait(error) | Self::Read { source: error, .. } => {
                 Some(error)
             }
+            Self::ReaderSpawn { source, .. } => Some(source),
             Self::Terminate(error) => Some(error),
             Self::Cleanup { original, .. } => Some(original.as_ref()),
             _ => None,
@@ -191,9 +197,7 @@ impl std::error::Error for CaptureError {
 
 /// The outcome of one bounded termination and reaping attempt.
 pub(crate) struct Reaped {
-    /// The exit status when the child was reaped.
     pub(crate) status: Option<ExitStatus>,
-    /// Cleanup steps that failed; a reaped child may still carry a kill error.
     pub(crate) failure: CleanupFailure,
 }
 
@@ -327,18 +331,19 @@ pub(crate) struct Readers {
 /// Readers that could not be joined or that panicked.
 #[derive(Debug, Default)]
 pub(crate) struct JoinOutcome {
-    /// Readers still running when the join was attempted.
     pub(crate) unjoined: Vec<Stream>,
-    /// Readers whose join reported a panic.
     pub(crate) panicked: Vec<Stream>,
 }
 
 impl Readers {
     /// Groups the two pipe-reader handles.
     pub(crate) fn new(stdout: JoinHandle<()>, stderr: JoinHandle<()>) -> Self {
-        Self {
-            handles: vec![(Stream::Stdout, stdout), (Stream::Stderr, stderr)],
-        }
+        Self::from_handles(vec![(Stream::Stdout, stdout), (Stream::Stderr, stderr)])
+    }
+
+    /// Groups whichever reader handles were spawned successfully.
+    pub(crate) const fn from_handles(handles: Vec<(Stream, JoinHandle<()>)>) -> Self {
+        Self { handles }
     }
 
     /// Joins readers within `budget`, without trusting a pre-exit report.

@@ -4,25 +4,36 @@
 //! spawns its own compiled test binary and captures both pipes. This module
 //! owns the orchestration: spawn, an optional readiness handshake, concurrent
 //! draining, an independent byte bound per stream, a deadline, bounded
-//! termination and reaping, reader joining, and composition of the original
-//! failure with any cleanup failure. It parses no test output.
+//! termination and reaping, coordinated cleanup on failure or unwind, reader
+//! joining, and composition of the original failure with any cleanup failure.
+//! It parses no test output.
 
 use std::{
     fmt,
+    panic::{AssertUnwindSafe, catch_unwind},
     path::Path,
     process::ExitStatus,
-    sync::mpsc,
+    sync::mpsc::{self, Receiver, RecvTimeoutError},
     thread,
     time::{Duration, Instant},
 };
 
 pub(crate) use super::{
-    capture::{Capture, CapturedStreams, decode_stream},
+    capture::{Capture, decode_stream},
     cleanup::CaptureError,
 };
 use super::{
-    capture::{CaptureState, spawn_reader},
-    cleanup::{CleanupFailure, JoinOutcome, OwnedChild, Readers, Reaped},
+    capture::{CaptureState, ReaderSpec, spawn_reader},
+    cleanup::{OwnedChild, Readers},
+    completion::{
+        CleanupContext,
+        finish_child,
+        finish_exited,
+        finish_spawn_error,
+        finish_timeout,
+        finish_with_original,
+        resume_after_cleanup,
+    },
 };
 
 /// Deadline for one child run before it is terminated.
@@ -33,6 +44,11 @@ pub(crate) const TOTAL_BUDGET: Duration = Duration::from_secs(30);
 pub(crate) const CLEANUP_BUDGET: Duration = Duration::from_secs(5);
 
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
+
+/// Caps a requested phase budget by the total budget still available.
+pub(crate) fn remaining_budget(started: Instant, requested: Duration) -> Duration {
+    requested.min(TOTAL_BUDGET.saturating_sub(started.elapsed()))
+}
 
 /// A captured child output stream.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -74,7 +90,7 @@ pub(crate) fn run_child(
     args: &[&str],
     deadline: Duration,
 ) -> Result<Capture, CaptureError> {
-    run_child_with(exe, args, deadline, None)
+    run_child_inner(exe, args, deadline, RunOptions::default())
 }
 
 /// A readiness marker and the bound on waiting for it.
@@ -93,166 +109,212 @@ pub(crate) fn run_child_after_ready(
     deadline: Duration,
     readiness: Readiness<'_>,
 ) -> Result<Capture, CaptureError> {
-    run_child_with(
+    run_child_inner(
         exe,
         args,
         deadline,
-        Some((readiness.marker, readiness.startup)),
+        RunOptions {
+            readiness: Some((readiness.marker, readiness.startup)),
+            injection: Injection::None,
+        },
     )
 }
 
-fn run_child_with(
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Injection {
+    #[default]
+    None,
+    Panic,
+    SpawnFailure,
+}
+
+/// Test-only injection point: a panic with the child and readers owned.
+fn apply_injection(injection: Injection) {
+    assert_ne!(
+        injection,
+        Injection::Panic,
+        "injected unwind with owned child"
+    );
+}
+
+#[derive(Clone, Copy, Default)]
+struct RunOptions<'a> {
+    readiness: Option<(&'a str, Duration)>,
+    injection: Injection,
+}
+
+fn run_child_inner(
     exe: &Path,
     args: &[&str],
     deadline: Duration,
-    readiness: Option<(&str, Duration)>,
+    options: RunOptions<'_>,
 ) -> Result<Capture, CaptureError> {
     let process_started = Instant::now();
     let mut child = OwnedChild::spawn(exe, args).map_err(CaptureError::Spawn)?;
     let (sender, receiver) = mpsc::channel();
     let (ready_sender, ready_receiver) = mpsc::channel();
     let mut ready_signal = None;
-    let stdout_ready = readiness.map(|(marker, budget)| {
+    let stdout_ready = options.readiness.map(|(marker, budget)| {
         ready_signal = Some((ready_receiver, budget));
         (marker.to_owned(), ready_sender)
     });
     let stdout = child.take_stdout();
     let stderr = child.take_stderr();
-    let mut readers = Readers::new(
-        spawn_reader(Stream::Stdout, stdout, sender.clone(), stdout_ready),
-        spawn_reader(Stream::Stderr, stderr, sender, None),
-    );
+    let stdout_handle = match spawn_reader(
+        ReaderSpec {
+            stream: Stream::Stdout,
+            ready: stdout_ready,
+            stack: None,
+        },
+        stdout,
+        sender.clone(),
+    ) {
+        Ok(handle) => handle,
+        Err(source) => {
+            let original = CaptureError::ReaderSpawn {
+                stream: Stream::Stdout,
+                source,
+            };
+            return finish_spawn_error(
+                &mut child,
+                Readers::from_handles(Vec::new()),
+                process_started,
+                original,
+            );
+        }
+    };
+    let stderr_stack = (options.injection == Injection::SpawnFailure).then_some(usize::MAX);
+    let stderr_handle = match spawn_reader(
+        ReaderSpec {
+            stream: Stream::Stderr,
+            ready: None,
+            stack: stderr_stack,
+        },
+        stderr,
+        sender,
+    ) {
+        Ok(handle) => handle,
+        Err(source) => {
+            let original = CaptureError::ReaderSpawn {
+                stream: Stream::Stderr,
+                source,
+            };
+            let readers = Readers::from_handles(vec![(Stream::Stdout, stdout_handle)]);
+            return finish_spawn_error(&mut child, readers, process_started, original);
+        }
+    };
+    let mut readers = Readers::from_handles(vec![
+        (Stream::Stdout, stdout_handle),
+        (Stream::Stderr, stderr_handle),
+    ]);
     let mut state = CaptureState::new(receiver);
-    let mut context = CleanupContext {
+    let mut phase = Phase {
         child: &mut child,
         state: &mut state,
         readers: &mut readers,
+        ready: &ready_signal,
+        injection: options.injection,
         started: process_started,
+        deadline,
     };
-    let mut execution_started = process_started;
-    if let Some((ready_rx, budget)) = ready_signal {
-        if let Ok(()) = ready_rx.recv_timeout(budget) {
-            execution_started = Instant::now();
-        } else {
-            let original = CaptureError::StartupTimeout { budget };
-            return finish_with_original(&mut context, original);
+    run_caught(&mut phase)
+}
+
+/// Runs a phase, cleaning up owned resources before resuming any unwind.
+fn run_caught(phase: &mut Phase<'_>) -> Result<Capture, CaptureError> {
+    match catch_unwind(AssertUnwindSafe(|| run_phase(phase))) {
+        Ok(outcome) => outcome,
+        Err(payload) => {
+            let mut context = CleanupContext {
+                child: &mut *phase.child,
+                state: &mut *phase.state,
+                readers: &mut *phase.readers,
+                started: phase.started,
+            };
+            let finished = finish_child(&mut context);
+            resume_after_cleanup(payload, finished)
         }
     }
+}
+
+/// The owned resources and settings for one run phase.
+struct Phase<'a> {
+    child: &'a mut OwnedChild,
+    state: &'a mut CaptureState,
+    readers: &'a mut Readers,
+    ready: &'a Option<(Receiver<()>, Duration)>,
+    injection: Injection,
+    started: Instant,
+    deadline: Duration,
+}
+
+fn run_phase(phase: &mut Phase<'_>) -> Result<Capture, CaptureError> {
+    apply_injection(phase.injection);
+    let mut execution_started = phase.started;
+    if let Some((ready_rx, budget)) = phase.ready {
+        match wait_for_ready(phase.state, ready_rx, phase.started, *budget) {
+            Ok(()) => execution_started = Instant::now(),
+            Err(original) => {
+                let mut context = CleanupContext {
+                    child: &mut *phase.child,
+                    state: &mut *phase.state,
+                    readers: &mut *phase.readers,
+                    started: phase.started,
+                };
+                return finish_with_original(&mut context, original);
+            }
+        }
+    }
+    let execution_budget = remaining_budget(phase.started, phase.deadline);
     let outcome = wait_for_child(
-        &mut *context.child,
-        &mut *context.state,
+        &mut *phase.child,
+        &mut *phase.state,
         execution_started,
-        deadline,
+        execution_budget,
     );
+    let mut context = CleanupContext {
+        child: &mut *phase.child,
+        state: &mut *phase.state,
+        readers: &mut *phase.readers,
+        started: phase.started,
+    };
     match outcome {
         Ok(ChildOutcome::Exited(status)) => finish_exited(&mut context, status),
         Ok(ChildOutcome::ReaderFailed(original)) | Err(original) => {
             finish_with_original(&mut context, original)
         }
-        Ok(ChildOutcome::TimedOut) => finish_timeout(&mut context, deadline),
+        Ok(ChildOutcome::TimedOut) => finish_timeout(&mut context, execution_budget),
     }
 }
 
-/// The owned resources needed after a child exits or fails.
-struct CleanupContext<'a> {
-    child: &'a mut OwnedChild,
-    state: &'a mut CaptureState,
-    readers: &'a mut Readers,
+/// Waits for readiness while watching for a reader failure or the budget.
+fn wait_for_ready(
+    state: &mut CaptureState,
+    receiver: &Receiver<()>,
     started: Instant,
-}
-
-/// State gathered after a failure, before the original error is composed.
-struct Finished {
-    reaped: Reaped,
-    captured: Box<CapturedStreams>,
-    reader: Option<Box<CaptureError>>,
-    joined: JoinOutcome,
-}
-
-/// Terminates and reaps the child, completes readers, and joins them.
-fn finish_child(context: &mut CleanupContext<'_>) -> Finished {
-    let budget = CLEANUP_BUDGET.min(TOTAL_BUDGET.saturating_sub(context.started.elapsed()));
-    let reaped = context.child.kill_and_reap(budget);
-    let reader = context.state.complete(context.started).err().map(Box::new);
-    let reported = context.state.reported();
-    let remaining = TOTAL_BUDGET.saturating_sub(context.started.elapsed());
-    let joined = context.readers.join(reported, remaining);
-    let captured = Box::new(context.state.take_streams());
-    Finished {
-        reaped,
-        captured,
-        reader,
-        joined,
-    }
-}
-
-/// Completes cleanup after a known failure and preserves that failure.
-fn finish_with_original(
-    context: &mut CleanupContext<'_>,
-    original: CaptureError,
-) -> Result<Capture, CaptureError> {
-    let finished = finish_child(context);
-    let Reaped { failure, .. } = finished.reaped;
-    fold_cleanup(original, failure, finished.joined, finished.reader)
-}
-
-/// Completes cleanup after a deadline and reports the captured readiness data.
-fn finish_timeout(
-    context: &mut CleanupContext<'_>,
-    deadline: Duration,
-) -> Result<Capture, CaptureError> {
-    let finished = finish_child(context);
-    let Reaped { status, failure } = finished.reaped;
-    let original = CaptureError::Timeout {
-        deadline,
-        reaped: status,
-        captured: finished.captured,
-    };
-    fold_cleanup(original, failure, finished.joined, finished.reader)
-}
-
-/// Handles a child that exited on its own; only readers need completion.
-fn finish_exited(
-    context: &mut CleanupContext<'_>,
-    status: ExitStatus,
-) -> Result<Capture, CaptureError> {
-    let reader = context.state.complete(context.started).err().map(Box::new);
-    let reported = context.state.reported();
-    let remaining = TOTAL_BUDGET.saturating_sub(context.started.elapsed());
-    let joined = context.readers.join(reported, remaining);
-    let cleanup = CleanupFailure::default();
-    if let Some(error) = reader {
-        return fold_cleanup(*error, cleanup, joined, None);
-    }
-    if !joined.unjoined.is_empty() || !joined.panicked.is_empty() {
-        let original = joined.panicked.first().copied().map_or(
-            CaptureError::ReaderCompletion {
-                remaining: Duration::ZERO,
-            },
-            |stream| CaptureError::ReaderPanicked { stream },
-        );
-        return fold_cleanup(original, cleanup, joined, None);
-    }
-    context.state.decode(status)
-}
-
-/// Folds join failures into the cleanup report and composes the final error.
-fn fold_cleanup(
-    original: CaptureError,
-    mut cleanup: CleanupFailure,
-    joined: JoinOutcome,
-    reader: Option<Box<CaptureError>>,
-) -> Result<Capture, CaptureError> {
-    cleanup.unjoined = joined.unjoined;
-    cleanup.panicked = joined.panicked;
-    if cleanup.is_empty() && reader.is_none() {
-        Err(original)
-    } else {
-        Err(CaptureError::Cleanup {
-            original: Box::new(original),
-            cleanup,
-            reader,
-        })
+    budget: Duration,
+) -> Result<(), CaptureError> {
+    let cap = remaining_budget(started, budget);
+    let wait_started = Instant::now();
+    loop {
+        if let Some(failure) = state.drain() {
+            return Err(failure);
+        }
+        let remaining = cap.saturating_sub(wait_started.elapsed());
+        if remaining.is_zero() {
+            return Err(state
+                .drain()
+                .unwrap_or(CaptureError::StartupTimeout { budget }));
+        }
+        match receiver.recv_timeout(POLL_INTERVAL.min(remaining)) {
+            Ok(()) => return Ok(()),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err(state
+                    .drain()
+                    .unwrap_or(CaptureError::StartupTimeout { budget }));
+            }
+        }
     }
 }
 
@@ -273,4 +335,38 @@ fn wait_for_child(
             None => thread::sleep(POLL_INTERVAL),
         }
     }
+}
+
+#[cfg(test)]
+pub(crate) fn run_child_with_injected_panic(
+    exe: &Path,
+    args: &[&str],
+    deadline: Duration,
+) -> Result<Capture, CaptureError> {
+    run_child_inner(
+        exe,
+        args,
+        deadline,
+        RunOptions {
+            readiness: None,
+            injection: Injection::Panic,
+        },
+    )
+}
+
+#[cfg(test)]
+pub(crate) fn run_child_with_spawn_failure(
+    exe: &Path,
+    args: &[&str],
+    deadline: Duration,
+) -> Result<Capture, CaptureError> {
+    run_child_inner(
+        exe,
+        args,
+        deadline,
+        RunOptions {
+            readiness: None,
+            injection: Injection::SpawnFailure,
+        },
+    )
 }
