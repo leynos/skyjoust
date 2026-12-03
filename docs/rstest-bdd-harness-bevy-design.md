@@ -325,11 +325,15 @@ non-first-party harnesses.
 
 Roadmap `0.1.3` adds `tests/ui/harness_alias.rs`, a `trybuild` pass fixture
 that selects `TestBevyHarness = BevyHarness<AliasProfile>` through the real
-`#[scenario(harness = ...)]` argument. Because `trybuild` builds a binary
-rather than a test target, the generated test function is test-gated and
-dormant; the macro's sibling trait assertion is the active check, and it
-rejects an alias that does not implement `HarnessAdapter + Default`. The full
-invocation for an alias compiles and runs at runtime in
+`#[scenario(harness = ...)]` argument. `trybuild` builds a binary rather than a
+test target, so rstest's default `#[test]` attribute would discard the
+generated body. The fixture declares `#[test_attr(allow(dead_code))]`, which
+replaces that attribute with an inert one, so the generated function and its
+complete harness invocation are compiled and type-checked in the binary. The
+macro's sibling trait assertion remains as a second check, and it rejects an
+alias that does not implement `HarnessAdapter + Default`. Expansion evidence
+and the deliberate `u32` control are recorded in the ExecPlan (D5). The full
+invocation also compiles and runs for an alias at runtime in
 `tests/headless_scenario.rs`.
 
 ## 8. Downstream usage

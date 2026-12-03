@@ -1,10 +1,13 @@
 //! Compile-pass fixture for a harness type alias selected by `#[scenario]`.
 //!
-//! `trybuild` builds this file as a binary, so the generated test function is
-//! test-gated and dormant. The macro's sibling trait assertion is active, and
-//! it type-checks the alias from the real `harness = ...` argument against
-//! `HarnessAdapter + Default`. The full invocation compiles and runs for an
-//! alias in `tests/headless_scenario.rs`.
+//! `trybuild` builds this file as a binary, and rstest would normally place the
+//! generated scenario body inside a `#[test]` function that a binary build
+//! discards. The explicit `#[test_attr(allow(dead_code))]` below replaces that
+//! test attribute with an inert one, so the generated function and its complete
+//! harness invocation stay compiled and type-checked in the binary. `main`
+//! remains trivial: this is compile-contract evidence, not proof that the
+//! generated test function ran. Runtime alias coverage remains in
+//! `tests/headless_scenario.rs`.
 
 use bevy::app::App;
 use rstest_bdd_harness::{HarnessResult, ScenarioMetadata};
@@ -33,6 +36,8 @@ const _: &str = include_str!("features/bevy_alias.feature");
     harness = TestBevyHarness,
     attributes = BevyAttributePolicy
 )]
+// Replaces rstest's default `#[test]`, which a trybuild binary would discard.
+#[test_attr(allow(dead_code))]
 fn alias_selects_the_harness() {}
 
 fn main() {}

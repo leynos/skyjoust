@@ -26,6 +26,18 @@ use super::{
         single_frame,
         tests_run,
     },
+    expectations::{
+        OUTLINE_FEATURE_PATH,
+        OUTLINE_SCENARIO,
+        PANIC_FEATURE_PATH,
+        PANIC_SCENARIO,
+        ScenarioIdentity,
+        expect_cleanup_event_identity,
+        expect_cleanup_witness,
+        expect_event_identity,
+        expect_outline_identity,
+        expect_panic_identity,
+    },
     runner::{CHILD_DEADLINE, Capture, CaptureError, run_child},
 };
 
@@ -67,11 +79,11 @@ struct FailedChild {
 
 /// The semantic outcomes of one outline row.
 #[derive(Debug)]
-struct OutlineRow {
-    panic: String,
-    events: Vec<Frame>,
-    cleanup: Frame,
-    scenario_line: u32,
+pub(crate) struct OutlineRow {
+    pub(crate) panic: String,
+    pub(crate) events: Vec<Frame>,
+    pub(crate) cleanup: Frame,
+    pub(crate) scenario_line: u32,
 }
 
 fn test_binary() -> Result<PathBuf, ParentError> {
@@ -163,32 +175,6 @@ fn declared_line(feature: &str, declaration: &str) -> Option<u32> {
         .and_then(|position| u32::try_from(position + 1).ok())
 }
 
-fn expect_cleanup_witness(cleanup: &Frame, row: &str, marker: &str) {
-    expect_that!(cleanup.field("state"), eq(Some("present")));
-    expect_that!(cleanup.field("row"), eq(Some(row)));
-    expect_that!(cleanup.field("marker"), eq(Some(marker)));
-    expect_that!(cleanup.field("cleanup_calls"), eq(Some("1")));
-    expect_that!(cleanup.field("fresh"), eq(Some("true")));
-}
-
-fn expect_outline_identity(row: &OutlineRow, row_number: &str, marker: &str, absent: &str) {
-    let scenario_line = row.scenario_line;
-    let feature = format!("feature=tests/features/bevy_panic_outline.feature:{scenario_line}");
-    expect_that!(row.panic.as_str(), contains_substring(feature.as_str()));
-    expect_that!(
-        row.panic.as_str(),
-        contains_substring("scenario=\"A failing row retains its own payload\"")
-    );
-    expect_that!(
-        row.panic.as_str(),
-        contains_substring("Step failed at index \u{2068}1\u{2069}")
-    );
-    expect_that!(row.panic.as_str(), contains_substring(marker));
-    expect_that!(row.panic.as_str(), not(contains_substring(absent)));
-    expect_that!(row.events.len(), eq(1));
-    expect_cleanup_witness(&row.cleanup, row_number, marker);
-}
-
 /// Asserts a snapshot in the crate's shared `tests/snapshots` directory.
 fn assert_snapshot(name: &str, value: &str) {
     let mut settings = insta::Settings::clone_current();
@@ -234,24 +220,19 @@ fn a_step_panic_carries_its_scenario_identity_to_stderr() {
         "Scenario: A failing step reports its scenario",
     )
     .expect("the panic feature declares the scenario");
-    let feature = format!("feature=tests/features/bevy_panic.feature:{line}");
-    expect_that!(report.panic.as_str(), contains_substring("phase=steps"));
-    expect_that!(report.panic.as_str(), contains_substring(feature.as_str()));
-    expect_that!(
-        report.panic.as_str(),
-        contains_substring("scenario=\"A failing step reports its scenario\"")
-    );
-    expect_that!(
-        report.panic.as_str(),
-        contains_substring("Step failed at index \u{2068}1\u{2069}")
-    );
+    let identity = ScenarioIdentity {
+        feature_path: PANIC_FEATURE_PATH,
+        scenario_line: line,
+        scenario_name: PANIC_SCENARIO,
+    };
+    expect_panic_identity(&report.panic, &identity, 1);
     expect_that!(
         report.panic.as_str(),
         contains_substring("deliberate failure")
     );
     expect_that!(report.events.len(), eq(1));
     let event = report.events.first().expect("the panic emits one event");
-    expect_that!(event.field("phase"), eq(Some("steps")));
+    expect_event_identity(event, &identity);
     expect_that!(
         event.field("error").unwrap_or_default(),
         contains_substring("deliberate failure")
@@ -266,7 +247,17 @@ fn a_cleanup_error_is_recorded_without_masking_the_step_failure() {
     let case =
         select_case("cleanup_error_child", |_| true).expect("the cleanup child is registered");
     let report = run_failed_child(&case).expect("the failing child is captured");
-    expect_that!(report.panic.as_str(), contains_substring("phase=steps"));
+    let line = declared_line(
+        PANIC_FEATURE,
+        "Scenario: A failing step reports its scenario",
+    )
+    .expect("the panic feature declares the scenario");
+    let identity = ScenarioIdentity {
+        feature_path: PANIC_FEATURE_PATH,
+        scenario_line: line,
+        scenario_name: PANIC_SCENARIO,
+    };
+    expect_panic_identity(&report.panic, &identity, 1);
     expect_that!(
         report.panic.as_str(),
         contains_substring("deliberate failure")
@@ -277,13 +268,13 @@ fn a_cleanup_error_is_recorded_without_masking_the_step_failure() {
     );
     expect_that!(report.events.len(), eq(2));
     let steps = report.events.first().expect("the step failure is first");
-    expect_that!(steps.field("phase"), eq(Some("steps")));
-    let cleanup = report.events.get(1).expect("the cleanup error is second");
-    expect_that!(cleanup.field("phase"), eq(Some("cleanup")));
+    expect_event_identity(steps, &identity);
     expect_that!(
-        cleanup.field("scenario_name"),
-        eq(Some("A failing step reports its scenario"))
+        steps.field("error").unwrap_or_default(),
+        contains_substring("deliberate failure")
     );
+    let cleanup = report.events.get(1).expect("the cleanup error is second");
+    expect_cleanup_event_identity(cleanup, &identity);
     expect_that!(
         cleanup.field("error").unwrap_or_default(),
         contains_substring("cleanup sentinel")
@@ -316,14 +307,31 @@ fn an_outline_cleanup_error_keeps_the_row_failure() {
     })
     .expect("the outline cleanup child is registered");
     let report = run_failed_child(&case).expect("the failing row is captured");
+    let line = declared_line(
+        OUTLINE_FEATURE,
+        "Scenario Outline: A failing row retains its own payload",
+    )
+    .expect("the outline feature declares the scenario");
+    let identity = ScenarioIdentity {
+        feature_path: OUTLINE_FEATURE_PATH,
+        scenario_line: line,
+        scenario_name: OUTLINE_SCENARIO,
+    };
+    expect_panic_identity(&report.panic, &identity, 1);
     expect_that!(report.panic.as_str(), contains_substring("outline-one"));
     expect_that!(
         report.panic.as_str(),
         not(contains_substring("cleanup sentinel"))
     );
     expect_that!(report.events.len(), eq(2));
+    let steps = report.events.first().expect("the step failure is first");
+    expect_event_identity(steps, &identity);
+    expect_that!(
+        steps.field("error").unwrap_or_default(),
+        contains_substring("outline-one")
+    );
     let cleanup = report.events.get(1).expect("the cleanup error is second");
-    expect_that!(cleanup.field("phase"), eq(Some("cleanup")));
+    expect_cleanup_event_identity(cleanup, &identity);
     expect_that!(
         cleanup.field("error").unwrap_or_default(),
         contains_substring("cleanup sentinel")

@@ -120,6 +120,13 @@ aligned for coverage's `--target-dir`, an external `build.target-dir`, and
 capability. The copy is capability-scoped and fails the test loudly rather than
 silently skipping the UI cases.
 
+The alias fixture also declares `#[test_attr(allow(dead_code))]`. `trybuild`
+builds pass fixtures as binaries, and rstest's default `#[test]` attribute
+would discard the generated function there. Replacing it with an inert
+attribute keeps the generated scenario body and its complete harness invocation
+compiled and type-checked in the binary; the macro's sibling trait assertion
+remains as a second check.
+
 `make test-prepare` runs `cargo fetch --locked` against the shared default
 Cargo cache before timed tests start. `make test` depends on that preparation
 and runs the test binaries and doctests offline, including nested trybuild
@@ -253,12 +260,20 @@ the parser can split fields before unescaping.
 
 `tests/process_output/runner.rs` bounds each capture: one megabyte per stream,
 a 25-second child deadline inside a 30-second total budget, concurrent
-draining, and termination, reaping, and reader completion on every failure path.
-`RUST_BACKTRACE=0` and colour suppression are set only on the child command.
-`diagnostics.rs` retains the thread header with its source location replaced by
-`<source-location>` and the crate-prefixed message, so libtest summaries,
-elapsed times, untrusted thread identifiers, and backtrace hints cannot enter a
-snapshot. Event frames keep the tracing level, target, and all named fields.
+draining, and termination, reaping, and reader completion on every failure
+path. Cleanup is bounded too: `cleanup.rs` polls `try_wait` with a deadline
+instead of calling a blocking `wait`, records kill, wait, and exit failures,
+joins readers that reported or finished, and records rather than waits on a
+reader that is still blocked. The timeout fixture writes a
+`kind=ready|value=hang` frame before sleeping, and the parent asserts that
+frame and both completed streams in the `Timeout` error, so the test proves the
+child reached the intended hang. `RUST_BACKTRACE=0` and colour suppression are
+set only on the child command. `diagnostics.rs` retains the thread header with
+its source location replaced by `<source-location>` and the crate-prefixed
+message, so libtest summaries, elapsed times, untrusted thread identifiers, and
+backtrace hints cannot enter a snapshot. Event frames keep the tracing level,
+target, and all named fields. `expectations.rs` asserts scenario identity,
+phase, level, and step index semantically before any snapshot is compared.
 
 Regenerate approved snapshots deliberately:
 

@@ -15,8 +15,12 @@ use std::{
 
 #[path = "process_output/child.rs"]
 mod child;
+#[path = "process_output/cleanup.rs"]
+mod cleanup;
 #[path = "process_output/diagnostics.rs"]
 mod diagnostics;
+#[path = "process_output/expectations.rs"]
+mod expectations;
 #[path = "process_output/runner.rs"]
 mod runner;
 #[path = "process_output/tests.rs"]
@@ -121,10 +125,20 @@ fn overflow_child() {
     }
 }
 
-/// Sleeps far beyond any deadline so the runner must kill and reap it.
+/// Signals readiness, then sleeps so the runner must kill and reap it.
 #[ignore = "child fixture for the bounded runner"]
 #[test]
-fn hang_child() { std::thread::sleep(Duration::from_secs(60)); }
+fn hang_child() {
+    let mut stdout = io::stdout();
+    let ready = "\nRSTEST_BDD_CAPTURE|kind=ready|value=hang\n";
+    if stdout.write_all(ready.as_bytes()).is_err() {
+        return;
+    }
+    if stdout.flush().is_err() {
+        return;
+    }
+    std::thread::sleep(Duration::from_secs(60));
+}
 
 /// Panics without the harness message so the parent must reject it.
 #[ignore = "negative control for the process-output tests"]
