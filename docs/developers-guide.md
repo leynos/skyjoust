@@ -108,6 +108,25 @@ coverage runs that use Nextest; `cargo test` does not apply Nextest groups or
 timeouts. The root `nextest_policy` suite guards the runner inventory, scoped
 limits, and containment by the CI watchdogs.
 
+`macro_ui` also mirrors the alias fixture's feature into the generated
+`trybuild` crate before `trybuild` prepares it. The fixture's proc macro
+resolves the relative feature path against the generated crate root, so the
+committed `tests/ui/features/bevy_alias.feature` is copied to
+`tests/trybuild/<crate>/tests/ui/features/`. The target directory comes from
+`CARGO_TARGET_DIR` or Cargo's reported `target_directory` (the same
+`cargo metadata --no-deps` query `trybuild` uses), which keeps the mirror
+aligned for coverage's `--target-dir`, an external `build.target-dir`, and
+`--target` layouts. A missing target directory is created through its parent
+capability. The copy is capability-scoped and fails the test loudly rather than
+silently skipping the UI cases.
+
+The alias fixture also declares `#[test_attr(allow(dead_code))]`. `trybuild`
+builds pass fixtures as binaries, and rstest's default `#[test]` attribute
+would discard the generated function there. Replacing it with an inert
+attribute keeps the generated scenario body and its complete harness invocation
+compiled and type-checked in the binary; the macro's sibling trait assertion
+remains as a second check.
+
 `make test-prepare` runs `cargo fetch --locked` against the shared default
 Cargo cache before timed tests start. `make test` depends on that preparation
 and runs the test binaries and doctests offline, including nested trybuild
@@ -220,6 +239,68 @@ reason in the ExecPlan's decision log. Start the audit from a clean worktree
 and save copies of both audited files before it runs: `--in-place` rewrites
 them, and an interrupted run can leave mutated sources in the tree. The
 ExecPlan's recovery procedure describes how to restore them if that happens.
+
+### 2.2. Process-output tests
+
+`tests/process_output.rs` captures what a real scenario process emits, rather
+than what the formatter would produce in-process. The scenario bindings are
+`#[ignore]`d, so ordinary gates skip them; a parent test spawns the current
+test binary with `--ignored --exact --nocapture --test-threads=1 <case>` and
+captures both pipes. Submodules under `tests/process_output/` need
+`#[path = "process_output/<module>.rs"]`, because a crate root at
+`tests/process_output.rs` resolves `mod child;` to `tests/child.rs`.
+
+The child writes fixture-owned frames prefixed `RSTEST_BDD_CAPTURE` to standard
+output, interleaved with libtest chatter. Every frame begins with a newline,
+because libtest writes `test <name> ...` without ending the line. Frames are
+strictly parsed: a missing prefix, field separator, kind, or a repeated field
+is a failure, and a child that cannot write a frame reports
+`RSTEST_BDD_CAPTURE_FAILURE` on standard error. Values encode `|` as `\p` so
+the parser can split fields before unescaping.
+
+`tests/process_output/runner.rs` bounds each capture: one megabyte per stream,
+a 25-second child deadline inside a 30-second total budget, concurrent
+draining, and termination, reaping, and reader completion on every failure
+path. Cleanup is bounded too: `cleanup.rs` polls `try_wait` with a deadline
+instead of calling a blocking `wait`, records kill, wait, and exit failures,
+joins readers within the remaining budget only after their threads finish, and
+records rather than waits on a reader that is still blocked. Its `Drop` guard
+joins only finished threads, so unwinding cannot hang the test process.
+`capture.rs` drains both pipes, waits for both readers even after one fails,
+and signals a readiness marker as soon as its bytes arrive.
+`run_child_after_ready` starts the short execution deadline only after that
+signal, with its own bounded startup wait. Both the startup wait and the
+execution deadline are capped by the 25-second pre-cleanup budget, preserving
+the five-second cleanup reserve, and a reader failure observed during startup
+is reported instead of being masked by a startup timeout. `completion.rs` owns
+every completion path: it terminates and reaps the child, completes and joins
+readers within the budget, and composes the original error or panic with any
+cleanup failure. Reader spawns use the fallible thread builder, so a failed
+spawn is reported rather than panicking, and a top-level unwind guard cleans up
+before resuming the original panic. The timeout fixture writes a
+`kind=ready|value=hang` frame before sleeping, and the parent asserts that
+frame and both completed streams in the `Timeout` error, so the test proves the
+child reached the intended hang. `RUST_BACKTRACE=0` and colour suppression are
+set only on the child command. `diagnostics.rs` retains the thread header with
+its source location replaced by `<source-location>` and the crate-prefixed
+message, so libtest summaries, elapsed times, untrusted thread identifiers, and
+backtrace hints cannot enter a snapshot. Event frames keep the tracing level,
+target, and all named fields. `expectations.rs` asserts scenario identity,
+phase, level, and step index semantically before any snapshot is compared.
+
+Regenerate approved snapshots deliberately:
+
+```sh
+INSTA_UPDATE=always cargo --config tools/dev-fast/config.toml test \
+  -p rstest-bdd-harness-bevy --test process_output
+```
+
+Review each `.snap` under `tests/snapshots/` before committing. The tests
+assert the semantic fields before snapshotting, and the zero-match selector,
+unrelated panic, non-UTF-8, overflow, and timeout cases are negative controls
+that must stay rejected. The seeding procedure in the ExecPlan removes the
+harness cleanup-error record or a recorded field and requires the affected
+assertion to fail before restoring the file byte-for-byte.
 
 ## 3. Validator module structure
 

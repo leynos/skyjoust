@@ -1,0 +1,6 @@
+---
+source: crates/rstest-bdd-harness-bevy/tests/process_output/tests.rs
+expression: value
+---
+thread 'step_panic_child::child_case' panicked at <source-location>:
+rstest-bdd-harness-bevy scenario panicked: phase=steps, harness=rstest_bdd_harness_bevy::harness::BevyHarness<process_output::child::ProbeProfile<false>>, feature=tests/features/bevy_panic.feature:3, scenario="A failing step reports its scenario": Step failed at index ⁨1⁩: ⁨When⁩ ⁨a step fails with "deliberate failure"⁩ - ⁨Error executing step '⁨a step fails with {message:string}⁩' via function '⁨when_step_fails⁩': ⁨deliberate failure⁩⁩ (feature: ⁨tests/features/bevy_panic.feature⁩, scenario: ⁨A failing step reports its scenario⁩)
