@@ -694,7 +694,11 @@ require a recorded decision and explicit approval.
   both the original panic and the cleanup failure. The unwind and budget tests
   moved beside the completion code; focused `process_output` passes 44/44 with
   10 intentional ignored-child skips. The runner findings are addressed; the
-  tolerance approval remains the only open item.
+  tolerance approval remained the only open item.
+- [x] (2026-12-04) Maintainer approval recorded for the D8 exception: both the
+  3,417-line/23-path code and fixture overage and the `cap-std` and
+  `serde_json` test-only dev-dependencies. All implementation and reassessment
+  findings are clear; readiness and the formal review remain.
 
 ## Surprises & discoveries
 
@@ -801,14 +805,16 @@ claimed.
   bindings, the semantic identity assertions, the seeded controls, and eight
   snapshots. No runtime source, CI, or macro change is involved beyond the two
   test-only dev-dependencies recorded in D6 and D10. The plan requires approval
-  for the overage and the dependencies. No separate approval message exists in
-  the supplied conversation; the exception is recorded for maintainer review in
-  PR 229, and the standing implementation directive authorizes completing the
-  work and merging on equilibrium. The reviewer confirmed that an explicit
-  maintainer comment approving both the overage and the dependencies is
-  sufficient, and that no process-utility plan amendment applies to these
-  filesystem and JSON-parsing dependencies. The PR description carries the same
-  exception for that decision.
+  for the overage and the dependencies; the reviewer confirmed that an explicit
+  maintainer decision approving both is sufficient, and that no process-utility
+  plan amendment applies to these filesystem and JSON-parsing dependencies.
+  Approval (2026-12-04): the maintainer explicitly approved both the
+  3,417-line/23-path overage and the `cap-std` and `serde_json` test-only
+  dev-dependencies in the implementation session, stating: "I approve the
+  3,417-line/23-path tolerance overage and the cap-std and serde_json test-only
+  dev-dependencies for this PR." This is the specific decision the plan
+  requires and supersedes the earlier statement that no approval existed. The
+  PR description carries the same record.
 - D9 (2026-12-03): `mapsplice 0.1.0` rejects phase-zero anchors; both `0.1.1`
   and `0.1.3` fail with `invalid roadmap anchor`. The roadmap `0.1.3` task was
   therefore checked and annotated by a direct structural edit matching the
