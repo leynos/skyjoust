@@ -696,7 +696,7 @@ require a recorded decision and explicit approval.
   10 intentional ignored-child skips. The runner findings are addressed; the
   tolerance approval remained the only open item.
 - [x] (2026-12-04) Maintainer approval recorded for the D8 exception: both the
-  tolerance overage (3,417 at approval; 3,491 after review-mandated fixes on
+  tolerance overage (3,417 at approval; 3,537 after review-mandated fixes on
   the same 23 paths) and the `cap-std` and `serde_json` test-only
   dev-dependencies. All implementation and reassessment findings are clear;
   readiness and the formal review remain.
@@ -709,6 +709,16 @@ require a recorded decision and explicit approval.
   490/490 nextest, 27 doctests, Clippy/Whitaker, check-fmt, canonical
   markdownlint (0 errors) and nixie. The markdownlint crash was a stray uv
   cache tree created under an ANSI-coloured path name; it was removed.
+- [x] (2026-12-06) Rebased onto `origin/main` `c88895e`: all 22 branch commits
+  replayed cleanly. `Cargo.lock` was taken from main and regenerated, adding
+  only the two dev-dependency edges. Main's `uv_gate.py` 0.2.4 strips ANSI
+  escape sequences from `uv cache dir` output, which is the root cause of the
+  stray ANSI-named uv cache tree that broke the bun markdownlint; the vendored
+  script is adopted unchanged. Main's shared-actions bumps and the toml lock
+  update are inherited, with no branch-specific change required. Validation on
+  the rebased head: check-fmt, lint (Clippy/Whitaker), typecheck, test (491/491
+  nextest, 10 intentional skips, 27 doctests), markdownlint (0 errors/40 files)
+  and nixie.
 
 ## Surprises & discoveries
 
@@ -801,21 +811,23 @@ claimed.
   setting relative to the parent test module.
 - D8 (2026-12-03, amended by all post-assessment repairs): tolerance exception
   — the code/fixture line and path allowances are exceeded. Final measurement
-  against `eeeb4ba`, excluding `docs/execplans/`: 3,491 code and fixture lines
-  across 23 paths, against the 1,000-line and 18-path limits. Configuration is
-  4 lines across 2 paths (within 120/2), and documentation is 173 lines across
-  6 paths (within 300/6). The inventory needs eleven process-support modules
-  (the root `process_output.rs` plus `capture`, `child`, `cleanup`,
-  `completion`, `diagnostics`, `expectations`, `runner`, `runner_tests`,
-  `tests`, and `unit_tests`) to stay under the 400-line file limit, along with
-  the alias fixture and feature, the outline feature, and eight snapshots. The
-  1,000-line estimate did not cover the mandated bounded runner with bounded
-  cleanup, reader joining, coordinated unwind handling, and readiness
-  coordination, the strict frame protocol, the recording decorator, the child
-  bindings, the semantic identity assertions, the seeded controls, and eight
-  snapshots. No runtime source, CI, or macro change is involved beyond the two
-  test-only dev-dependencies recorded in D6 and D10. The plan requires approval
-  for the overage and the dependencies; the reviewer confirmed that an explicit
+  against `eeeb4ba`, excluding `docs/execplans/`: 3,537 code and fixture lines
+  across 23 paths, against the 1,000-line and 18-path limits; the count is
+  identical against the post-rebase merge base `c88895e`, because main's
+  changes do not intersect these paths. Configuration is 4 lines across 2 paths
+  (within 120/2), and documentation is 173 lines across 6 paths (within 300/6).
+  The inventory needs eleven process-support modules (the root
+  `process_output.rs` plus `capture`, `child`, `cleanup`, `completion`,
+  `diagnostics`, `expectations`, `runner`, `runner_tests`, `tests`, and
+  `unit_tests`) to stay under the 400-line file limit, along with the alias
+  fixture and feature, the outline feature, and eight snapshots. The 1,000-line
+  estimate did not cover the mandated bounded runner with bounded cleanup,
+  reader joining, coordinated unwind handling, and readiness coordination, the
+  strict frame protocol, the recording decorator, the child bindings, the
+  semantic identity assertions, the seeded controls, and eight snapshots. No
+  runtime source, CI, or macro change is involved beyond the two test-only
+  dev-dependencies recorded in D6 and D10. The plan requires approval for the
+  overage and the dependencies; the reviewer confirmed that an explicit
   maintainer decision approving both is sufficient, and that no process-utility
   plan amendment applies to these filesystem and JSON-parsing dependencies.
   Approval (2026-12-04): the maintainer explicitly approved the tolerance
@@ -825,7 +837,7 @@ claimed.
   then required four repairs (target-directory ancestor creation, queued-report
   draining, exact panic-field matching, and a timing correction) plus two
   module docs; those add 74 code lines on the same 23 paths, so the final
-  measurement is 3,491. The approval is of the exception; the increase is
+  measurement is 3,537. The approval is of the exception; the increase is
   entirely review-mandated and introduces no new paths. This is the specific
   decision the plan requires and supersedes the earlier statement that no
   approval existed. The PR description carries the same record.

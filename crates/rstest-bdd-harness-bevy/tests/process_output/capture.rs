@@ -72,16 +72,24 @@ impl CaptureState {
         }
     }
 
+    /// Records every queued report, returning the first reader failure.
+    ///
+    /// Every queued report is consumed even after a failure, so a later
+    /// successful stream is still captured for cleanup and diagnostics.
     pub(crate) fn drain(&mut self) -> Option<CaptureError> {
+        let mut first_error = None;
         while let Ok((stream, result)) = self.receiver.try_recv() {
             self.reports += 1;
             self.mark_reported(stream);
             match result {
                 Ok(bytes) => self.insert(stream, bytes),
-                Err(error) => return Some(error.into_capture(stream)),
+                Err(error) if first_error.is_none() => {
+                    first_error = Some(error.into_capture(stream));
+                }
+                Err(_) => {}
             }
         }
-        None
+        first_error
     }
 
     /// Waits for both readers, returning the first reader failure afterwards.

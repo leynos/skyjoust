@@ -14,7 +14,7 @@ use std::{
 };
 
 pub(crate) use super::{
-    capture::{Capture, decode_stream},
+    capture::{Capture, STREAM_LIMIT, decode_stream},
     cleanup::CaptureError,
 };
 use super::{

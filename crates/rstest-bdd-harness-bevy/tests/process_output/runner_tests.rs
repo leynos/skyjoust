@@ -24,6 +24,7 @@ use crate::{
     runner::{
         CaptureError,
         Readiness,
+        STREAM_LIMIT,
         Stream,
         TOTAL_BUDGET,
         decode_stream,
@@ -281,6 +282,43 @@ fn completion_waits_for_the_other_reader_after_a_failure() {
         started.elapsed(),
     );
     reporter.join().expect("the delayed reader thread exits");
+}
+
+#[test]
+fn an_expired_budget_keeps_every_queued_report() {
+    let (sender, receiver) = mpsc::channel();
+    sender
+        .send((
+            Stream::Stdout,
+            Err(StreamError::Overflow {
+                limit: STREAM_LIMIT,
+            }),
+        ))
+        .expect("the overflow report is queued");
+    sender
+        .send((Stream::Stderr, Ok(b"kept".to_vec())))
+        .expect("the stderr report is queued");
+    let mut state = CaptureState::new(receiver);
+    let expired = Instant::now()
+        .checked_sub(TOTAL_BUDGET)
+        .expect("the synthetic start is representable");
+    let outcome = state.complete(expired);
+    assert!(
+        matches!(
+            outcome,
+            Err(CaptureError::Overflow {
+                stream: Stream::Stdout,
+                ..
+            })
+        ),
+        "the queued overflow must survive, got {outcome:?}",
+    );
+    let captured = state.take_streams();
+    assert_eq!(
+        captured.stderr.as_deref(),
+        Some(b"kept".as_slice()),
+        "a report queued after the error must still be captured",
+    );
 }
 
 #[test]
