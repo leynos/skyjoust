@@ -1,4 +1,10 @@
-//! Unit coverage for bounded capture, termination, reaping, and reader joins.
+//! Unit coverage for the process-output support modules.
+//!
+//! These tests exercise `runner.rs` (spawn, readiness and deadlines),
+//! `capture.rs` (stream decoding, bounded reading and reader completion),
+//! `cleanup.rs` (bounded termination, reaping and reader joins) and the
+//! completion paths. They run inside the `process_output` test binary and do
+//! not spawn the parent-side integration scenarios; those live in `tests.rs`.
 
 use std::{
     env,
@@ -243,6 +249,9 @@ fn completion_waits_for_the_other_reader_after_a_failure() {
             Err(StreamError::Io(io::Error::other("boom"))),
         ))
         .expect("the first reader reports");
+    // Record the start before the reporter can run, so the 50 ms delay is
+    // measured from before the send rather than from after the spawn.
+    let started = Instant::now();
     let reporter = thread::spawn(move || {
         thread::sleep(Duration::from_millis(50));
         delayed
@@ -250,7 +259,6 @@ fn completion_waits_for_the_other_reader_after_a_failure() {
             .expect("the second reader reports");
     });
     let mut state = CaptureState::new(receiver);
-    let started = Instant::now();
     let outcome = state.complete(started);
     assert!(
         matches!(

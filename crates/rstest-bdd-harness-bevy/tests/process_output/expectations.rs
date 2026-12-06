@@ -38,13 +38,16 @@ pub(crate) fn expect_panic_identity(
     identity: &ScenarioIdentity<'_>,
     step_index: usize,
 ) {
+    // Each field is matched with its trailing delimiter so a longer value
+    // such as `phase=steps_extra` or a scenario line of `:30` cannot satisfy
+    // the assertion for `steps` or `:3`.
     let feature = format!(
-        "feature={}:{}",
+        "feature={}:{},",
         identity.feature_path, identity.scenario_line
     );
-    let scenario = format!("scenario=\"{}\"", identity.scenario_name);
-    let step = format!("Step failed at index \u{2068}{step_index}\u{2069}");
-    expect_that!(panic, contains_substring("phase=steps"));
+    let scenario = format!("scenario=\"{}\":", identity.scenario_name);
+    let step = format!("Step failed at index \u{2068}{step_index}\u{2069}:");
+    expect_that!(panic, contains_substring("phase=steps,"));
     expect_that!(panic, contains_substring(feature.as_str()));
     expect_that!(panic, contains_substring(scenario.as_str()));
     expect_that!(panic, contains_substring(step.as_str()));

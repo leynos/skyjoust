@@ -85,9 +85,21 @@ impl CaptureState {
     }
 
     /// Waits for both readers, returning the first reader failure afterwards.
+    ///
+    /// Already-queued reports are drained before each budget check, so an
+    /// overflow or a completed stream is never lost to a generic
+    /// `ReaderCompletion` once the budget has run out.
     pub(crate) fn complete(&mut self, started: Instant) -> Result<(), CaptureError> {
         let mut first_error = None;
         while self.reports < 2 {
+            if let Some(error) = self.drain()
+                && first_error.is_none()
+            {
+                first_error = Some(error);
+            }
+            if self.reports >= 2 {
+                break;
+            }
             let remaining = TOTAL_BUDGET.saturating_sub(started.elapsed());
             if remaining.is_zero() {
                 return Err(first_error.unwrap_or(CaptureError::ReaderCompletion { remaining }));

@@ -1,6 +1,20 @@
 //! Compile-time coverage for the `rstest-bdd` attribute-macro contract.
+//!
+//! The pass and failure cases run through `trybuild`, which builds each
+//! fixture as a binary in a generated crate. Two pieces of build support keep
+//! that crate usable: this module resolves the target directory Cargo reports
+//! (`CARGO_TARGET_DIR` first, then `cargo metadata`) and mirrors
+//! `tests/ui/features/bevy_alias.feature` into the generated crate, because
+//! the pass case in `tests/ui/harness_alias.rs` binds that relative feature
+//! path. The mirror is capability-scoped and fails loudly rather than skipping
+//! the UI cases.
 
-use std::{io, path::PathBuf, process::Command};
+use std::{
+    ffi::OsString,
+    io,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 use cap_std::{ambient_authority, fs::Dir};
 use serde_json::Value;
@@ -35,23 +49,60 @@ fn target_directory() -> io::Result<PathBuf> {
         .ok_or_else(|| io::Error::other("cargo metadata omitted target_directory"))
 }
 
-/// Opens the target directory, creating it when Cargo has not yet done so.
+/// Opens the target directory, creating it and any missing ancestors.
+///
+/// `CARGO_TARGET_DIR` may name a path whose ancestors do not exist yet, such
+/// as `fresh/ui-target`. Cargo runs this integration test from the package
+/// directory, so opening the immediate parent directly would fail there. The
+/// nearest existing ancestor is opened as a capability and the remaining path
+/// is created relative to it, so both the fast path and the nested case stay
+/// inside a granted directory.
 fn open_target_directory() -> io::Result<Dir> {
     let target = target_directory()?;
     match Dir::open_ambient_dir(&target, ambient_authority()) {
         Ok(dir) => Ok(dir),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            let parent = target
-                .parent()
-                .ok_or_else(|| io::Error::other("the target directory has no parent"))?;
-            let name = target
-                .file_name()
-                .ok_or_else(|| io::Error::other("the target directory has no name"))?;
-            let parent_dir = Dir::open_ambient_dir(parent, ambient_authority())?;
-            parent_dir.create_dir(name)?;
+            create_missing_directories(&target)?;
             Dir::open_ambient_dir(&target, ambient_authority())
         }
         Err(error) => Err(error),
+    }
+}
+
+/// Creates the requested directory and its missing ancestors.
+fn create_missing_directories(requested: &Path) -> io::Result<()> {
+    // A relative CARGO_TARGET_DIR such as `fresh/ui-target` is resolved
+    // against the package directory Cargo runs this test from. Make it
+    // absolute before walking ancestors so an absent leading component still
+    // has an existing capability to create it from.
+    let absolute = if requested.is_relative() {
+        Some(std::env::current_dir()?.join(requested))
+    } else {
+        None
+    };
+    let resolved = absolute.as_deref().unwrap_or(requested);
+    let mut missing: Vec<OsString> = Vec::new();
+    let mut current = resolved;
+    loop {
+        match Dir::open_ambient_dir(current, ambient_authority()) {
+            Ok(ancestor) => {
+                let mut relative = PathBuf::new();
+                for component in missing.iter().rev() {
+                    relative.push(component.as_os_str());
+                }
+                return ancestor.create_dir_all(&relative);
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                let name = current.file_name().ok_or_else(|| {
+                    io::Error::other("the target directory has no existing ancestor")
+                })?;
+                missing.push(name.to_owned());
+                current = current.parent().ok_or_else(|| {
+                    io::Error::other("the target directory has no existing ancestor")
+                })?;
+            }
+            Err(error) => return Err(error),
+        }
     }
 }
 
