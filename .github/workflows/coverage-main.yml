@@ -55,7 +55,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        uses: leynos/shared-actions/.github/actions/setup-rust@0724d40faefa28df83bb1228408b744d910ffe0a
         with:
           install-mold: 'true'
           install-clang-lld: 'true'
@@ -64,7 +64,7 @@ jobs:
         timeout-minutes: 15
       - name: Test and Measure Coverage
         timeout-minutes: 240
-        uses: leynos/shared-actions/.github/actions/generate-coverage@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        uses: leynos/shared-actions/.github/actions/generate-coverage@0724d40faefa28df83bb1228408b744d910ffe0a
         with:
           output-path: lcov.info
           format: lcov
@@ -76,7 +76,7 @@ jobs:
           baseline-rust-file: .coverage-baseline-v2.rust
       - name: Upload coverage data to CodeScene
         if: github.ref == 'refs/heads/main'
-        uses: leynos/shared-actions/.github/actions/upload-codescene-coverage@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        uses: leynos/shared-actions/.github/actions/upload-codescene-coverage@0724d40faefa28df83bb1228408b744d910ffe0a
         with:
           path: lcov.info
           format: lcov
