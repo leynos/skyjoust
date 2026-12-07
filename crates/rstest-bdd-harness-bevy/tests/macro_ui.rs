@@ -30,9 +30,32 @@ use serde_json::Value;
     reason = "the target directory is a build invariant Cargo reports to the test"
 )]
 fn target_directory() -> io::Result<PathBuf> {
-    if let Some(target) = std::env::var_os("CARGO_TARGET_DIR") {
+    target_directory_from(std::env::var_os("CARGO_TARGET_DIR"), cargo_metadata)
+}
+
+/// Resolves the target directory from an injected environment and runner.
+fn target_directory_from(
+    cargo_target_dir: Option<OsString>,
+    metadata_runner: impl FnOnce() -> io::Result<Vec<u8>>,
+) -> io::Result<PathBuf> {
+    if let Some(target) = cargo_target_dir {
         return Ok(PathBuf::from(target));
     }
+    let report = metadata_runner()?;
+    let metadata: Value = serde_json::from_slice(&report).map_err(io::Error::other)?;
+    metadata
+        .get("target_directory")
+        .and_then(Value::as_str)
+        .map(PathBuf::from)
+        .ok_or_else(|| io::Error::other("cargo metadata omitted target_directory"))
+}
+
+/// Runs `cargo metadata`, as `trybuild` does when it prepares a crate.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Cargo's executable and reported metadata are build invariants"
+)]
+fn cargo_metadata() -> io::Result<Vec<u8>> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let output = Command::new(cargo)
         .args(["metadata", "--no-deps", "--format-version", "1"])
@@ -41,15 +64,13 @@ fn target_directory() -> io::Result<PathBuf> {
     if !output.status.success() {
         return Err(io::Error::other("cargo metadata failed"));
     }
-    let metadata: Value = serde_json::from_slice(&output.stdout).map_err(io::Error::other)?;
-    metadata
-        .get("target_directory")
-        .and_then(Value::as_str)
-        .map(PathBuf::from)
-        .ok_or_else(|| io::Error::other("cargo metadata omitted target_directory"))
+    Ok(output.stdout)
 }
 
 /// Opens the target directory, creating it and any missing ancestors.
+fn open_target_directory() -> io::Result<Dir> { open_target_directory_at(&target_directory()?) }
+
+/// Opens `target`, creating it and any missing ancestors when absent.
 ///
 /// `CARGO_TARGET_DIR` may name a path whose ancestors do not exist yet, such
 /// as `fresh/ui-target`. Cargo runs this integration test from the package
@@ -57,13 +78,12 @@ fn target_directory() -> io::Result<PathBuf> {
 /// nearest existing ancestor is opened as a capability and the remaining path
 /// is created relative to it, so both the fast path and the nested case stay
 /// inside a granted directory.
-fn open_target_directory() -> io::Result<Dir> {
-    let target = target_directory()?;
-    match Dir::open_ambient_dir(&target, ambient_authority()) {
+fn open_target_directory_at(target: &Path) -> io::Result<Dir> {
+    match Dir::open_ambient_dir(target, ambient_authority()) {
         Ok(dir) => Ok(dir),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            create_missing_directories(&target)?;
-            Dir::open_ambient_dir(&target, ambient_authority())
+            create_missing_directories(target)?;
+            Dir::open_ambient_dir(target, ambient_authority())
         }
         Err(error) => Err(error),
     }
@@ -71,18 +91,23 @@ fn open_target_directory() -> io::Result<Dir> {
 
 /// Creates the requested directory and its missing ancestors.
 fn create_missing_directories(requested: &Path) -> io::Result<()> {
-    // A relative CARGO_TARGET_DIR such as `fresh/ui-target` is resolved
-    // against the package directory Cargo runs this test from. Make it
-    // absolute before walking ancestors so an absent leading component still
-    // has an existing capability to create it from.
-    let absolute = if requested.is_relative() {
-        Some(std::env::current_dir()?.join(requested))
+    create_missing_directories_in(requested, &std::env::current_dir()?)
+}
+
+/// Creates `requested` relative to `current_dir` when it is a relative path.
+///
+/// A relative `CARGO_TARGET_DIR` such as `fresh/ui-target` is resolved against
+/// the package directory Cargo runs this test from. Making it absolute before
+/// walking ancestors lets an absent leading component still be created from an
+/// existing capability.
+fn create_missing_directories_in(requested: &Path, current_dir: &Path) -> io::Result<()> {
+    let resolved = if requested.is_relative() {
+        current_dir.join(requested)
     } else {
-        None
+        requested.to_path_buf()
     };
-    let resolved = absolute.as_deref().unwrap_or(requested);
     let mut missing: Vec<OsString> = Vec::new();
-    let mut current = resolved;
+    let mut current = resolved.as_path();
     loop {
         match Dir::open_ambient_dir(current, ambient_authority()) {
             Ok(ancestor) => {
@@ -107,21 +132,25 @@ fn create_missing_directories(requested: &Path) -> io::Result<()> {
 }
 
 /// Mirrors the alias fixture's feature into the generated `trybuild` crate.
+fn prepare_alias_feature() -> io::Result<()> {
+    let target = open_target_directory()?;
+    mirror_alias_feature(&target)
+}
+
+/// Copies the alias feature into `target`'s generated crate root.
 ///
 /// `trybuild` builds each fixture as a binary under
 /// `<target>/tests/trybuild/<crate>/`, and the proc macro resolves a relative
 /// feature path against that generated crate root. Capability-scoped
 /// directories keep the copy within the reviewed source feature and the build
 /// target.
-fn prepare_alias_feature() -> io::Result<()> {
+fn mirror_alias_feature(target: &Dir) -> io::Result<()> {
     let source = Dir::open_ambient_dir(env!("CARGO_MANIFEST_DIR"), ambient_authority())?;
     let bytes = source.read("tests/ui/features/bevy_alias.feature")?;
     let package = env!("CARGO_PKG_NAME");
     let features = format!("tests/trybuild/{package}/tests/ui/features");
-    let target = open_target_directory()?;
     target.create_dir_all(&features)?;
-    target.write(format!("{features}/bevy_alias.feature"), bytes)?;
-    Ok(())
+    target.write(format!("{features}/bevy_alias.feature"), bytes)
 }
 
 #[test]
@@ -132,4 +161,98 @@ fn bdd_macro_contract_has_pass_and_failure_cases() {
     cases.pass("tests/ui/harness_alias.rs");
     cases.compile_fail("tests/ui/missing_feature_file.rs");
     cases.compile_fail("tests/ui/missing_include_file.rs");
+}
+
+#[cfg(test)]
+mod tests {
+    //! Direct tests for target resolution, directory creation, and the mirror.
+
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use super::*;
+
+    /// Creates a unique, empty directory under the system temporary directory.
+    fn unique_temp_dir() -> io::Result<(Dir, OsString)> {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(io::Error::other)?
+            .as_nanos();
+        let name = OsString::from(format!(
+            "rstest-bdd-macro-ui-{}-{nanos}",
+            std::process::id()
+        ));
+        let temp = Dir::open_ambient_dir(std::env::temp_dir(), ambient_authority())?;
+        temp.create_dir(&name)?;
+        Ok((temp, name))
+    }
+
+    #[test]
+    fn cargo_target_dir_takes_precedence() {
+        let resolved = target_directory_from(Some(OsString::from("/from/env")), || {
+            panic!("cargo metadata must not run when CARGO_TARGET_DIR is set")
+        })
+        .expect("the injected CARGO_TARGET_DIR resolves");
+        assert_eq!(
+            resolved,
+            PathBuf::from("/from/env"),
+            "CARGO_TARGET_DIR must take precedence over cargo metadata",
+        );
+    }
+
+    #[test]
+    fn metadata_target_directory_is_used() {
+        let resolved =
+            target_directory_from(
+                None,
+                || Ok(br#"{"target_directory":"/from/meta"}"#.to_vec()),
+            )
+            .expect("the metadata target resolves");
+        assert_eq!(
+            resolved,
+            PathBuf::from("/from/meta"),
+            "the target_directory Cargo reports must be used",
+        );
+    }
+
+    #[test]
+    fn metadata_failures_are_errors() {
+        let failed = target_directory_from(None, || Err(io::Error::other("boom")));
+        assert!(
+            failed.is_err(),
+            "a failed cargo metadata run must be an error, got {failed:?}",
+        );
+        let malformed = target_directory_from(None, || Ok(b"not json".to_vec()));
+        assert!(
+            malformed.is_err(),
+            "malformed metadata must be an error, got {malformed:?}",
+        );
+        let missing = target_directory_from(None, || Ok(br#"{"packages":[]}"#.to_vec()));
+        assert!(
+            missing.is_err(),
+            "metadata without target_directory must be an error, got {missing:?}",
+        );
+    }
+
+    #[test]
+    fn a_relative_nested_target_is_created_and_mirrored() {
+        let (temp, name) = unique_temp_dir().expect("a unique temp directory is created");
+        let temp_path = std::env::temp_dir().join(&name);
+        let outcome = (|| -> io::Result<Vec<u8>> {
+            create_missing_directories_in(Path::new("fresh/ui-target"), &temp_path)?;
+            let target = open_target_directory_at(&temp_path.join("fresh/ui-target"))?;
+            mirror_alias_feature(&target)?;
+            let package = env!("CARGO_PKG_NAME");
+            target.read(format!(
+                "tests/trybuild/{package}/tests/ui/features/bevy_alias.feature"
+            ))
+        })();
+        let cleanup = temp.remove_dir_all(&name);
+        let bytes = outcome.expect("the mirror is created under the nested target");
+        cleanup.expect("the temp directory is removed");
+        assert_eq!(
+            bytes,
+            include_bytes!("ui/features/bevy_alias.feature").to_vec(),
+            "the mirror must copy the committed alias feature",
+        );
+    }
 }

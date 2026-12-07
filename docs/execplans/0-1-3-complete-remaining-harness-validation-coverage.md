@@ -696,7 +696,7 @@ require a recorded decision and explicit approval.
   10 intentional ignored-child skips. The runner findings are addressed; the
   tolerance approval remained the only open item.
 - [x] (2026-12-04) Maintainer approval recorded for the D8 exception: both the
-  tolerance overage (3,417 at approval; 3,537 after review-mandated fixes on
+  tolerance overage (3,417 at approval; 3,660 after review-mandated fixes on
   the same 23 paths) and the `cap-std` and `serde_json` test-only
   dev-dependencies. All implementation and reassessment findings are clear;
   readiness and the formal review remain.
@@ -719,6 +719,18 @@ require a recorded decision and explicit approval.
   the rebased head: check-fmt, lint (Clippy/Whitaker), typecheck, test (491/491
   nextest, 10 intentional skips, 27 doctests), markdownlint (0 errors/40 files)
   and nixie.
+
+- [x] (2026-12-07) CodeRabbit's review of `4ade6bb` requested direct tests for
+  the trybuild target-directory resolver. `target_directory` now delegates to
+  `target_directory_from(environment_value, metadata_runner)`;
+  `open_target_directory_at` and `create_missing_directories_in` accept
+  injected paths, and `mirror_alias_feature` is separable. Four direct tests
+  cover `CARGO_TARGET_DIR` precedence, the metadata fallback, the three
+  metadata error branches, and a relative nested target that is created and
+  receives the mirror. A negative control replaced
+  `create_missing_directories_in` with `Ok(())`, observed the nested test fail
+  with `NotFound`, and restored the file. Gates: 495/495 nextest, 6 UI tests,
+  27 doctests, Clippy/Whitaker, markdownlint and nixie.
 
 ## Surprises & discoveries
 
@@ -811,7 +823,7 @@ claimed.
   setting relative to the parent test module.
 - D8 (2026-12-03, amended by all post-assessment repairs): tolerance exception
   — the code/fixture line and path allowances are exceeded. Final measurement
-  against `eeeb4ba`, excluding `docs/execplans/`: 3,537 code and fixture lines
+  against `eeeb4ba`, excluding `docs/execplans/`: 3,660 code and fixture lines
   across 23 paths, against the 1,000-line and 18-path limits; the count is
   identical against the post-rebase merge base `c88895e`, because main's
   changes do not intersect these paths. Configuration is 4 lines across 2 paths
@@ -836,11 +848,12 @@ claimed.
   and serde_json test-only dev-dependencies for this PR." The CodeRabbit review
   then required four repairs (target-directory ancestor creation, queued-report
   draining, exact panic-field matching, and a timing correction) plus two
-  module docs; those add 74 code lines on the same 23 paths, so the final
-  measurement is 3,537. The approval is of the exception; the increase is
-  entirely review-mandated and introduces no new paths. This is the specific
-  decision the plan requires and supersedes the earlier statement that no
-  approval existed. The PR description carries the same record.
+  module docs and direct resolver tests; those add 243 code lines on the same
+  23 paths, so the final measurement is 3,660. The approval is of the
+  exception; the increase is entirely review-mandated and introduces no new
+  paths. This is the specific decision the plan requires and supersedes the
+  earlier statement that no approval existed. The PR description carries the
+  same record.
 - D9 (2026-12-03): `mapsplice 0.1.0` rejects phase-zero anchors; both `0.1.1`
   and `0.1.3` fail with `invalid roadmap anchor`. The roadmap `0.1.3` task was
   therefore checked and annotated by a direct structural edit matching the
