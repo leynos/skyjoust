@@ -234,6 +234,21 @@ mod tests {
     }
 
     #[test]
+    fn open_target_directory_at_creates_a_missing_target() {
+        let (temp, name) = unique_temp_dir().expect("a unique temp directory is created");
+        let temp_path = std::env::temp_dir().join(&name);
+        let target = temp_path.join("directly/missing/ui-target");
+        let outcome = (|| -> io::Result<()> {
+            let dir = open_target_directory_at(&target)?;
+            dir.metadata(".")?;
+            Ok(())
+        })();
+        let cleanup = temp.remove_dir_all(&name);
+        outcome.expect("the absent target is created and opened");
+        cleanup.expect("the temp directory is removed");
+    }
+
+    #[test]
     fn a_relative_nested_target_is_created_and_mirrored() {
         let (temp, name) = unique_temp_dir().expect("a unique temp directory is created");
         let temp_path = std::env::temp_dir().join(&name);
