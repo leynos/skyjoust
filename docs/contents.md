@@ -92,6 +92,8 @@ The current Architecture Decision Records (ADRs) live under `docs/adrs/`.
   - execution plan for roadmap task `0.1.1`.
 - [Implement the reusable Bevy harness public API](execplans/0-1-2-bevy-harness-public-api.md)
   - approval-gated plan for roadmap task `0.1.2`.
+- [Complete the remaining harness validation coverage](execplans/0-1-3-complete-remaining-harness-validation-coverage.md)
+  - approved plan for roadmap task `0.1.3`.
 
 ## State graph references and artefacts
 
