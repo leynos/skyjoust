@@ -94,6 +94,8 @@ The current Architecture Decision Records (ADRs) live under `docs/adrs/`.
   - approval-gated plan for roadmap task `0.1.2`.
 - [Complete the remaining harness validation coverage](execplans/0-1-3-complete-remaining-harness-validation-coverage.md)
   - approved plan for roadmap task `0.1.3`.
+- [Add the Skyjoust smoke profile once runtime resources exist](execplans/0-1-4-skyjoust-smoke-profile.md)
+  - draft plan for roadmap task `0.1.4`, blocked on roadmap task `1.3.1`.
 
 ## State graph references and artefacts
 
