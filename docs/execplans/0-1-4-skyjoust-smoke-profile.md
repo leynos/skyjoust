@@ -285,7 +285,7 @@ the status to `BLOCKED`, and wait for direction.
   production exporter (`1.3.3`) exists. Value comparison avoids depending on
   Bevy change-detection semantics. An explicit unmapped record preserves the
   failure instead of silently dropping it. Rejected: adding capture to the
-  runtime (pre-empts `1.3.3`); asserting a hand-written trace (proves nothing
+  runtime (pre-empts `1.3.3`); asserting a handwritten trace (proves nothing
   about the app). Hand-over: when `1.3.3` lands, its plan should switch this
   scenario to the production exporter and delete the observer. Date/Author:
   2026-12-11, planning agent. Maintainer confirmation required.
