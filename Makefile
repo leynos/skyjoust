@@ -87,7 +87,13 @@ DIAGRAM_PATHS := docs/*.dot docs/*.svg docs/*.md
 # override: put the uv you want first. It needs python3 3.9 or newer. A uv
 # that reports only `Git operation failed` for a Git source missing from the
 # cache is not retried online: warm the cache once with `uv tool run`.
-UV_GATE ?= python3 scripts/uv_gate.py
+#
+# An ambient `FORCE_COLOR=1` makes `uv cache dir` print an escape-wrapped
+# relative path, which the helper then creates as a literal escape-named
+# directory in the repository and which breaks gitignore-aware glob tools.
+# `uv` gives `NO_COLOR` precedence over `FORCE_COLOR`, so the helper is invoked
+# with colour disabled; the canonical fix belongs in shared-actions.
+UV_GATE ?= env -u FORCE_COLOR NO_COLOR=1 python3 scripts/uv_gate.py
 TYPOS_CONFIG_BUILDER_VERSION ?= v0.1.3
 TYPOS_CONFIG_BUILDER = uv tool run --python 3.14 --from \
 	"git+https://github.com/leynos/typos-config-builder.git@$(TYPOS_CONFIG_BUILDER_VERSION)" \
