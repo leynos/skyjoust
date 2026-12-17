@@ -26,7 +26,7 @@ jobs:
           install-mold: 'true'
           install-clang-lld: 'true'
       - name: Setup uv
-        uses: astral-sh/setup-uv@5e83ccf689000bf635d77af2cdbad36ca1397375
+        uses: astral-sh/setup-uv@ac87a45248d2d392aa1876b67bf2a7ee9fe36ca8
         with:
           version: '0.11.28'
           # A Rust-only repository has no Python dependency manifest for the
