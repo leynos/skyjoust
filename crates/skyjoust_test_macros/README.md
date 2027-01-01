@@ -56,8 +56,11 @@ rather than being passed through as though it were a fixture.
 `tests/fixture_expansion_lints.rs` sets `#![deny(unused_braces)]` at the crate
 level, so the file compiles only while the attribute is doing its job. Removing
 the attribute from the single-expression fixture makes the test target fail to
-build — that failure is the assertion. The file also covers a multi-statement
-fixture, which is the case that rules out `#[expect]` in the expansion.
+build under compilers older than nightly-2026-12-31 (from that nightly,
+recorded 31 December 2026, rustc no longer reports the lint in `rstest`
+fixtures) — that failure is the assertion. The file also covers a
+multi-statement fixture, which is the case that rules out `#[expect]` in the
+expansion.
 
 The UI harness covers a supported `#[fixture]` function as a compile-pass case
 and unsupported input as compile-fail cases. These cases keep the macro's

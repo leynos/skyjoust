@@ -6,6 +6,10 @@
 //! `error: unnecessary braces around block return value`. That the file
 //! compiles at all is therefore the assertion; the runtime assertions merely
 //! confirm the fixture still behaves normally afterwards.
+//!
+//! From nightly-2026-12-31 rustc no longer reports `unused_braces` in `rstest`
+//! fixtures, so that failure now appears only under older compilers, such as
+//! the one Whitaker uses.
 #![deny(unused_braces)]
 
 use rstest::{fixture, rstest};
