@@ -121,3 +121,9 @@ name as the directory name.
 Roadmap phase `0.5` and task family `0.5.1.x` were renumbered to phase `0` and
 the corresponding `0.1.x` task family. This bookkeeping change does not alter
 the accepted decision or its context above.
+
+### Addendum 2026-12-31: newer rustc
+
+From nightly-2026-12-31 rustc no longer reports `unused_braces` in `rstest`
+fixtures, so the compile-fail case that relied on it is removed; the attribute
+stays while Whitaker compiles with an older nightly.

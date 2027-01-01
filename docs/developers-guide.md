@@ -577,7 +577,10 @@ annotated body in a further block and so trips `unused_braces` on a
 single-expression fixture. Splitting the body over several lines silences the
 lint, but `.rustfmt.toml` sets `fn_single_line = true`, so `cargo fmt`
 collapses it back: `make lint` and `make check-fmt` then demand mutually
-exclusive spellings of the same fixture. Annotate the fixture instead:
+exclusive spellings of the same fixture. From nightly-2026-12-31 (recorded
+31 December 2026) rustc no longer reports the lint in `rstest` fixtures; the
+attribute stays while Whitaker compiles with an older nightly. Annotate the
+fixture instead:
 
 ```rust
 use rstest::fixture;
